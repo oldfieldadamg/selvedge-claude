@@ -24,7 +24,6 @@ function cutLine(piece,scale,gap){
  if(!cutCache.has(k)){if(cutCache.size>300)cutCache.clear();cutCache.set(k,allowanceLine(piece.shape.outline.map(p=>p.map(x=>x*scale)),gap))}
  return cutCache.get(k);
 }
-const detailUse=(plan,settings,id)=>settings.details?.[id]??(plan.details[id].line?'embroider':'applique');
 const fabricHex=(plan,settings,i)=>settings.colors?.[i]??plan.fabrics[i].hex;
 // Everything drawn on one pattern piece, relative to its own corner.
 function drawTemplate(plan,piece,settings,mirrored){
@@ -41,7 +40,7 @@ function drawTemplate(plan,piece,settings,mirrored){
   const use=detailUse(plan,settings,m.detail);if(use==='skip')continue;
   const dash=use==='embroider'?' stroke-dasharray=".9 .7"':'',ink=plan.palette[plan.details[m.detail].colors[0]]?.hex||'#5b4a3a';
   out.push('<path d="'+pathOf(m.loops)+'" fill="'+ink+'" fill-opacity="'+(m.layers.length?.12:.55)+'" fill-rule="evenodd" stroke="#7a3d1d" stroke-width=".3"'+dash+'/>');
-  for(const l of m.layers)out.push('<path d="'+pathOf(l.loops)+'" fill="'+plan.palette[l.color].hex+'" fill-opacity=".5" fill-rule="evenodd" stroke="#7a3d1d" stroke-width=".15"/>');
+  for(const l of m.layers)out.push('<path d="'+pathOf(l.loops)+'" fill="'+plan.palette[l.color].hex+'" fill-opacity=".5" fill-rule="evenodd" stroke="#7a3d1d" stroke-width=".15"'+(use==='embroider'||layerUse(plan,settings,m.detail,l.color)==='embroider'?' stroke-dasharray=".9 .7"':'')+'/>');
  }
  out.push('<path d="'+pathOf([shape.outline])+'" fill="none" stroke="#173f35" stroke-width=".3" stroke-dasharray="1.8 1.1"/>');
  if(shape.center)out.push(lineAt(shape.center[0],shape.center[1],'stroke="#173f35" stroke-width=".2" stroke-dasharray="5 1 1 1" fill="none"'));
@@ -91,7 +90,7 @@ function drawDecorations(plan,settings){
   if(w<1.2&&h<1.2)return;
   for(let i=0;i<count;i++){
    const flip=i%2?-1:1,map=l=>l.map(([x,y])=>[flip*(x-x0-w/2)+w/2,y-y0]),need=Math.max(w,label.length*1.2);
-   items.push({w:need,h:h+4,body:(x,y)=>'<g transform="translate('+num(x+(need-w)/2)+' '+num(y)+')"><path d="'+pathOf(loops.map(map))+'" fill="'+ink+'" fill-opacity="'+(layers.length?.18:.55)+'" fill-rule="evenodd" stroke="#173f35" stroke-width=".4"/>'+layers.map(l=>'<path d="'+pathOf(l.loops.map(map))+'" fill="'+plan.palette[l.color].hex+'" fill-opacity=".45" fill-rule="evenodd" stroke="#173f35" stroke-width=".15"/>').join('')+textAt(w/2,h+3,2.2,label,'fill="#173f35"')+'</g>'});
+   items.push({w:need,h:h+4,body:(x,y)=>'<g transform="translate('+num(x+(need-w)/2)+' '+num(y)+')"><path d="'+pathOf(loops.map(map))+'" fill="'+ink+'" fill-opacity="'+(layers.length?.18:.55)+'" fill-rule="evenodd" stroke="#173f35" stroke-width=".4"/>'+layers.map(l=>'<path d="'+pathOf(l.loops.map(map))+'" fill="'+plan.palette[l.color].hex+'" fill-opacity=".45" fill-rule="evenodd" stroke="#173f35" stroke-width=".2"'+(l.stitched?' stroke-dasharray=".9 .7"':'')+'/>').join('')+textAt(w/2,h+3,2.2,label,'fill="#173f35"')+'</g>'});
   }
  };
  for(const d of plan.details){
@@ -101,7 +100,7 @@ function drawDecorations(plan,settings){
   if(!best)continue;
   const pair=best.piece.fold&&d.count>1,cx=best.piece.shape.center?.[0][0]??0,mine=l=>!pair||average(l)[0]>cx,mm=l=>l.map(p=>p.map(x=>x*scale));
   const loops=best.m.loops.filter(mine).map(mm);if(!loops.length)continue;
-  add(loops,best.m.layers.map(l=>({color:l.color,loops:l.loops.filter(mine).map(mm)})),'D'+(d.id+1)+' for '+best.piece.letter,settings.pairs===false?1:d.count,plan.palette[d.colors[0]]?.hex||'#8a7a6a');
+  add(loops,best.m.layers.map(l=>({color:l.color,stitched:layerUse(plan,settings,d.id,l.color)==='embroider',loops:l.loops.filter(mine).map(mm)})),'D'+(d.id+1)+' '+(d.kind||'marking')+' for '+best.piece.letter,settings.pairs===false?1:d.count,plan.palette[d.colors[0]]?.hex||'#8a7a6a');
  }
  if(settings.trims!=='skip')for(const t of plan.trims)add([t.shape.map(p=>p.map(x=>x*scale))],[],t.word+' trim',settings.pairs===false?1:t.count,t.color);
  return items;

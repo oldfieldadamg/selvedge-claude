@@ -4,7 +4,7 @@ The included prism has two equilateral 60 mm ends and three 100 × 60 mm sides. 
 OBJ faces must be convex, consistently wound. Exact duplicate positions are welded. The importer fan-triangulates faces. The greedy unfolder joins adjacent triangles below the bend limit while retaining convex outlines. Existing cuts can be locked, and releasing a lock restores automatic decisions. Results are faceted development nets; the preview estimates stretch while the exported stitch lines retain their drafted sizes. Edge numbers pair the stitch lines. Choose an opening for turning and stuffing. Separate closed components are summed and open surfaces receive visual deformation only.
 Licensed under Apache License 2.0.
 
-Import static triangle geometry from glTF 2.0, GLB, and binary or ASCII STL. For external glTF buffers, select the companion files together. Scene transforms are applied. Base-color maps and factors are previewed on 3D and selected flat pieces. Select sidecar images together with the model. Animation is unsupported. Rigged meshes open in their default scene pose. Bake morph targets and decompress geometry before importing. GLB and glTF support up to 6,000 triangles. Seams are hidden initially above 1,500 triangles and visible in Seams mode. Shared non-manifold edges are separated into sheets where possible. Set the target longest axis in mm for any input.
+Import static triangle geometry from glTF 2.0, GLB, and binary or ASCII STL. For external glTF buffers, select the companion files together. Scene transforms are applied. Base-color maps and factors are previewed on 3D and selected flat pieces. Select sidecar images together with the model. Animation is unsupported. Rigged meshes open in their default scene pose. Bake morph targets and decompress geometry before importing. Models above 6,000 triangles are simplified to 5,000 when opened, up to 250,000 triangles or 32 MB. Seams are hidden initially above 1,500 triangles and visible in Seams mode. Shared non-manifold edges are separated into sheets where possible. Set the target longest axis in mm for any input.
 Set fabric width and length in mm. The SVG page uses those exact dimensions. A row layout preserves panel orientation, with 7 mm clearances and space for the scale check. A fit warning applies to the current arrangement, not every possible nesting.
 Run node import-check.cjs for additional format checks.
 
@@ -20,21 +20,34 @@ Mirror edits uses reflected vertex positions across a centered X, Y or Z plane. 
 
 Imports over 250 triangles start in Sewing plan. It drafts a connected set of cloth pieces instead of separate solids:
 
-1. The base-color texture is sampled on the surface. Large color areas become separate fabrics with a seam on the color line, even where that line crosses triangles. Small markings stay on one piece as appliqué or embroidery. A plain gray mask is reported as an unknown color.
+1. The base-color texture is sampled on the surface. Large color areas become separate fabrics with a seam on the color line, even where that line crosses triangles. Painted shading and texture noise count as one fabric: two areas are only kept apart where the color steps at their border instead of drifting. Cloth hidden under another part takes the color around it. A plain gray mask is reported as an unknown color.
 2. If the model is symmetric, one half is drafted. Center pieces are cut on a fold and the rest are mirrored pairs. Otherwise both sides are drafted separately.
 3. Limbs that narrow at the base are closed and stuffed separately, then ladder stitched over a marked outline. A neck becomes a sewn seam. No skeleton is needed.
 4. Panels are cut where that saves more stretch than it costs in sewing. The planner tries single seams, darts and standard cut sets such as front and back, sides with a strip, wedges, or two halves. It rejoins neighbours whose seam saves too little. Tune this with Shaping under Planning options.
 5. Both sides of every seam are drafted to one length. The Seam length check lists them at the finished size.
 
+Detail that cloth cannot show is removed first. Models with too many triangles are reduced by edge collapse, and their colors are copied onto the simpler shape. Before panels are cut, bumps and wrinkles are rounded off as strongly as each place allows without moving the surface more than 2.5% of the longest dimension, 5 mm on a 200 mm plush.
+
+Drawn eyes, mouths and small patches are sewn on top instead of being cut into the panels. Each one lies on a single cloth where possible, and the planner suggests what to do with it from its width in the finished plush:
+
+| Width | Suggestion |
+| --- | --- |
+| Under 0.8 mm, unless it is part of a face | Leave out |
+| Under 3 mm | Embroider, a line of backstitch or a few satin stitches |
+| Under 8 mm | Embroider, satin stitch |
+| 8 mm or more | Appliqué, with smaller parts embroidered on top |
+
+Intricate outlines are embroidered up to 16 mm. An open mouth gets a flat lining. Marks underneath are left out. A patch covering about 7% of the surface or more becomes its own panel. The list updates with the finished size, and a choice made by hand stays. Names such as eye, nose and mouth are guesses from position, pairing and color. These widths are working rules, not measured limits.
+
 The Fit view shows how far the cloth must stretch or ease: about 15% at amber, 30% or more at red. Nothing is simulated beyond that. Fabric thickness, stuffing pressure and measured stretch are not included, and the plan needs a scrap test. Part names are guesses from position. The SVG has a section per fabric with notches, seam numbers, nap arrows, placement outlines and a turning gap, plus appliqué and felt templates. Files opened without a server plan on the page itself, which pauses while it works.
 
 Which standard cuts come first is learned. train-cuts.cjs generates balls, eggs, tubes, cones, boxes, pears, fins and similar shapes from formulas, measures how flat each cut set makes them, and writes the results to dist/cut-lessons.js. A new region is compared with the most similar shapes there. Every other cut set is still tried, but must win by more. No pattern or model by anyone else was used. Rebuild with node train-cuts.cjs measure 0 40 lessons.jsonl, then node train-cuts.cjs write lessons.jsonl.
 
-Files: surface.js (mesh cuts and caps), flatten.js (flattening), shapes.js (standard cuts), cut-lessons.js (learned order), plan.js (symmetry, limbs, panels), pieces.js (stitch lines and marks), sewing.js (the whole plan), sheet.js (SVG), planner.js (screen), planner-worker.js. Run node sewing-check.cjs for an invented creature in six variants, the standard cuts and limb detection; it uses several processor cores for about a minute. Add a case name to run one.
+Files: reduce.js (fewer triangles), simplify.js (shades and rounding), details.js (embroidery or appliqué), surface.js (mesh cuts and caps), flatten.js (flattening), shapes.js (standard cuts), cut-lessons.js (learned order), plan.js (symmetry, limbs, panels), pieces.js (stitch lines and marks), sewing.js (the whole plan), sheet.js (SVG), planner.js (screen), planner-worker.js. Run node sewing-check.cjs for an invented creature in eight variants, detail suggestions, the standard cuts and limb detection; it uses several processor cores for a few minutes. Add a case name to run one.
 
 ## Geometry workflow
 
-Choose Geometry for separate stuffed shapes without shared seams. All four formats accept up to 6,000 triangles. Larger files need external simplification first. Geometry retains the mesh for picking and groups faces into regions using shared edges, concave bends and local thickness changes. Neither a skeleton nor texture data enters segmentation. Small detached details are assigned to the nearest large part. The region target is approximate, especially for disconnected models.
+Choose Geometry for separate stuffed shapes without shared seams. Models above 6,000 triangles are simplified when opened. Geometry retains the mesh for picking and groups faces into regions using shared edges, concave bends and local thickness changes. Neither a skeleton nor texture data enters segmentation. Small detached details are assigned to the nearest large part. The region target is approximate, especially for disconnected models.
 
 Choose a target and Rebuild regions. Select on the model or sheet. Split takes two seed points in one region, one on each desired part. Merge adds the next tapped region to the selection. Brush transfers nearby faces. Undo reverses region edits. Rebuilding resets template choices. Explode to inspect the boundaries.
 

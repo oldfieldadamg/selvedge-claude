@@ -2,6 +2,8 @@
 const sub=(a,b)=>a.map((v,i)=>v-b[i]), dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0), len=a=>Math.hypot(...a);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const det=(a,b)=>a[0]*b[1]-a[1]*b[0], key=(a,b)=>[Math.min(a,b),Math.max(a,b)].join('-');
+// Models above the first limit are simplified when opened; above the second they are refused.
+const MODEL_LIMIT=6000,MODEL_MOST=250000;
 function parseOBJ(s){
  const v=[],f=[];
  for(let line of s.split(/\r?\n/)){
@@ -10,7 +12,7 @@ function parseOBJ(s){
  if(tag==='f'){let ids=w.map(t=>Number(t.split('/')[0])).map(i=>i<0?v.length+i:i-1);
  if(ids.length<3||ids.some(i=>!Number.isInteger(i)||!v[i]))throw Error('Invalid face');
  for(let j=1;j+1<ids.length;j++)f.push([ids[0],ids[j],ids[j+1]])}
- if(f.length>6000||v.length>18000)throw Error('Use a low-poly OBJ with at most 6,000 triangles and 18,000 vertices.');
+ if(f.length>MODEL_MOST||v.length>3*MODEL_MOST)throw Error('This model has more than '+MODEL_MOST.toLocaleString('en-US')+' triangles. Reduce it in a 3D editor first.');
  }
  if(!f.length)throw Error('No faces found');
  const indices=new Map(),points=[];

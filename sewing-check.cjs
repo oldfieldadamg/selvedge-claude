@@ -2,7 +2,7 @@
 // node sewing-check.cjs <case>, or all of them side by side without a name.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const ctx=vm.createContext({console,structuredClone});
-vm.runInContext(['geometry','shell','viewport','organic','surface','flatten','cut-lessons','shapes','plan','pieces','sewing','sheet'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
+vm.runInContext(['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
 // Keep the working copy of the last plan so checks can look inside it.
 let inner;publishPlan=(old=>plan=>{inner=plan;return old(plan)})(publishPlan);
 globalThis.inside=()=>inner;
@@ -12,7 +12,7 @@ dartLines=(old=>(s,faces,context,now)=>{
  const lines=old(s,faces,context,now);
  if(now.piece.slits?.size){
   const base=subSurface(s,faces),index=new Map(base.from.map((k,i)=>[k,i]));
-  for(const line of lines){const t={...base,v:base.v.slice(),slits:new Set(base.slits)};if(cutDart(t,t.f.map((_,i)=>i),now,line,index))tried.push(isDisc(openSlits(t)))}
+  for(const line of lines){const t={...base,v:base.v.slice(),f:base.f.slice(),from:base.from.slice(),slits:new Set(base.slits)};if(cutDart(t,t.f.map((_,i)=>i),now,line,index))tried.push(isDisc(openSlits(t)))}
  }
  return lines;
 })(dartLines);`,ctx);
@@ -43,7 +43,7 @@ function mesh(f,low,high,step){
 }
 // Front and back views share one picture, so the belly edge ignores the triangles.
 const W=512,H=256,BLUE=[86,140,200],CREAM=[240,225,180],DARK=[30,30,36];
-const belly=(x,z)=>(x/8)**2+((z+9)/12)**2<1,eye=(x,z)=>(Math.abs(x)-6)**2+(z-23)**2<4.4;
+const belly=(x,z)=>(x/10.5)**2+((z+9)/15)**2<1,patch=(x,z)=>(x/5)**2+((z+9)/7)**2<1,eye=(x,z)=>(Math.abs(x)-6)**2+(z-23)**2<4.4;
 function picture(){
  const data=new Uint8ClampedArray(W*H*4);
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
@@ -51,6 +51,16 @@ function picture(){
   data.set([...c,255],4*(y*W+x));
  }
  return {width:W,height:H,data};
+}
+// A drawn face on a body that is painted lighter above and darker below.
+const smile=(x,z)=>Math.abs(x)<4&&Math.abs(z-(12.5+.12*x*x))<.55,white=(x,z)=>(Math.abs(x)-6)**2+(z-23)**2<9,pupil=(x,z)=>(Math.abs(x)-6)**2+(z-23)**2<3;
+function facePicture(){
+ const image=picture();
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const front=x<256,px=((x%256)+.5)/256*80-40,pz=40-(y+.5)/256*80,light=.72+.5*(pz+40)/80;
+  image.data.set([...(front&&pupil(px,pz)?DARK:front&&white(px,pz)?[250,250,250]:front&&smile(px,pz)?[110,30,40]:front&&patch(px,pz)?CREAM:BLUE.map(c=>c*light)),255],4*(y*W+x));
+ }
+ return image;
 }
 function dress(m,image){
  return m.f.map(t=>{
@@ -73,8 +83,8 @@ function plate(){
  return {v,f};
 }
 const solids=[ball([0,0,-10],[13,11,18]),ball([0,-1,19],[14,12,12]),limb([9,0,0],[27,-2,4],4.5),limb([-9,0,0],[-27,-2,4],4.5),limb([8,-2,-22],[11,-5,-35],4.8),limb([-8,-2,-22],[-11,-5,-35],4.8)];
-function creature({painted=true,tail=true,shape=solids,step=2.1}={}){
- const m=mesh(join(shape),[-33.6,-21,-42],[33.6,21,42],step),surfaces=painted?dress(m,picture()):m.f.map(()=>null);
+function creature({painted=true,tail=true,shape=solids,step=2.1,image=picture()}={}){
+ const m=mesh(join(shape),[-33.6,-21,-42],[33.6,21,42],step),surfaces=painted?dress(m,image):m.f.map(()=>null);
  if(tail){const p=plate(),base=m.v.length;m.v.push(...p.v);m.f.push(...p.f.map(t=>t.map(k=>k+base)));surfaces.push(...p.f.map(()=>painted?{color:[86,140,200]}:null))}
  return {...m,surfaces};
 }
@@ -129,7 +139,7 @@ const cases={
   assert.equal(plan.fabrics.length,2);
   const cream=plan.pieces.filter(p=>plan.fabrics[p.fabric].hex!==plan.fabrics[0].hex);
   assert.equal(cream.length,1);assert(cream[0].fold);
-  const painted=Math.PI*8*12*plan.frame.scale**2;
+  const painted=Math.PI*10.5*15*plan.frame.scale**2;
   const used=plan.mesh,split=new Map();
   used.src.forEach((s,i)=>{if(s>=0&&used.piece[i]>=0){if(!split.has(s))split.set(s,new Set());split.get(s).add(used.fabric[i])}});
   assert([...split.values()].filter(s=>s.size>1).length>10,'The color seam should cross triangles');
@@ -172,6 +182,63 @@ const cases={
   for(const m of parts){const b=model.v.length;model.v.push(...m.v);model.f.push(...m.f.map(t=>t.map(k=>k+b)));model.surfaces.push(...m.f.map(()=>({color:BLUE})))}
   const plan=ctx.buildPlan(model);promises(plan,model);
   assert(plan.parts.filter(p=>p.pair).length>=2,'Separate limbs should pair up');
+ },
+ drawn(){
+  // Painted shading is one cloth, and a drawn face is sewn on, never cut into the panels.
+  const model=creature({tail:false,image:facePicture()}),plan=ctx.buildPlan(model),sheet=promises(plan,model);
+  assert.equal(plan.fabrics.length,1,'Shading became '+plan.fabrics.length+' fabrics');
+  const used=plan.details.filter(d=>d.used),kind=k=>used.filter(d=>d.kind===k);
+  assert.equal(kind('eye').reduce((n,d)=>n+d.count,0),2,'Expected two eyes, got '+used.map(d=>d.kind+' x'+d.count));
+  assert.equal(kind('mouth').length,1,'Expected a mouth, got '+used.map(d=>d.kind));
+  for(const d of used)assert.equal(d.pieces.length,1,'A seam crosses the '+d.kind);
+  const eye=kind('eye')[0],mouth=kind('mouth')[0],at=(d,size)=>ctx.judgeDetail(plan,d.id,size).use;
+  assert.equal(at(eye,60),'embroider');assert.equal(at(eye,400),'applique');
+  for(const size of [100,200])assert.equal(at(mouth,size),'embroider');
+  // A small patch on one cloth is sewn on top, so no seam runs around a hole.
+  const spot=kind('marking');assert.equal(spot.length,1);assert.equal(at(spot[0],200),'applique');
+  // A choice made by hand wins at any size, and the sheet follows it.
+  const by=use=>ctx.draftSheet(plan,{size:200,gap:6,width:900,height:3000,details:Object.fromEntries(used.map(d=>[d.id,use]))}).source;
+  assert.match(by('applique'),/D\d+ eye for/);assert.doesNotMatch(by('embroider'),/D\d+ eye for/);
+  assert(by('skip').length<by('embroider').length);
+  assert.match(ctx.detailWork(plan,{size:200}).join(' '),/Embroider: .*mouth/);
+ },
+ covered(){
+  // Paint under an attached part is never seen, so it must not become a fabric or a mark.
+  const base=mesh(ball([0,0,0],[16,16,16]),[-20,-20,-20],[20,20,20],2.5),cap=mesh(ball([0,-15,0],[8,6,8]),[-10,-24,-10],[10,-6,10],1.5),n=base.v.length;
+  const paint=base.f.map(t=>{const [x,y,z]=[0,1,2].map(k=>t.reduce((s,i)=>s+base.v[i][k]/3,0));return {color:y<0&&Math.hypot(x,z)<5.5?CREAM:BLUE}});
+  const read=model=>{
+   const plan={surfaces:model.surfaces,palette:[],details:[],parts:[],pieces:[],seams:[],trims:[],notes:[],fit:.12},{parts}=ctx.collectParts(model,plan,{},()=>{});
+   return {cloth:new Set(parts.flatMap(p=>p.surface.label)).size,marks:plan.details.filter(d=>!d.faint).length};
+  };
+  const both=read({v:[...base.v,...cap.v],f:[...base.f,...cap.f.map(t=>t.map(k=>k+n))],surfaces:[...paint,...cap.f.map(()=>({color:DARK}))]});
+  assert.equal(both.cloth,2,'Expected the ball and the part on it');assert.equal(both.marks,0);
+  // Without the part on top the same paint counts.
+  const bare=read({...base,surfaces:paint});assert(bare.cloth+bare.marks>1);
+ },
+ judge(){
+  // Widths are in hundredths of the finished size.
+  const one=(d,size=200)=>ctx.judgeDetail({details:[{kind:'marking',wide:5,flat:20,edge:16,layers:[],...d}]},0,size).use;
+  assert.equal(one({}),'applique');assert.equal(one({},100),'embroider');
+  assert.equal(one({wide:.3,flat:2,edge:14}),'skip');assert.equal(one({kind:'mouth',wide:.3,flat:2,edge:14}),'embroider');
+  assert.equal(one({cavity:true}),'applique');assert.equal(one({under:true}),'skip');
+  assert.equal(one({wide:5,flat:40,edge:90}),'embroider','An intricate outline is stitched');
+ },
+ detailed(){
+  // A model with too many triangles is reduced: same size, same colors, still closed.
+  const model=creature({tail:false,step:.95}),small=ctx.reduceModel(model),span=m=>[0,1,2].flatMap(k=>[Math.min(...m.v.map(p=>p[k])),Math.max(...m.v.map(p=>p[k]))]);
+  assert(model.f.length>9000,'Only '+model.f.length+' triangles to start with');
+  assert(small.f.length<=5000&&small.f.length>4000);assert.equal(small.mirrorAxis,0);
+  ctx.meshData(small);const uses=new Map();for(const t of small.f)t.forEach((a,j)=>{const b=t[(j+1)%3],k=Math.min(a,b)+'-'+Math.max(a,b);uses.set(k,(uses.get(k)||0)+1)});
+  assert([...uses.values()].every(n=>n===2),'The reduced model has open edges');
+  span(model).forEach((x,k)=>assert(Math.abs(x-span(small)[k])<.5,'The size changed'));
+  let wrong=0,seen=0;
+  small.f.forEach((t,i)=>{
+   const [a,b,c]=t.map(k=>small.v[k]),ny=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]),p=[0,1,2].map(k=>(a[k]+b[k]+c[k])/3),rgb=ctx.surfaceColor(small.surfaces,i,[1/3,1/3,1/3]);
+   const want=ny<0&&belly(p[0],p[2])?CREAM:ny<0&&eye(p[0],p[2])?DARK:BLUE;seen++;if(Math.hypot(...want.map((x,k)=>x-rgb[k]))>60)wrong++;
+  });
+  assert(wrong<.02*seen,wrong+' of '+seen+' triangles changed color');
+  const plan=ctx.buildPlan(small);promises(plan,small);
+  assert.equal(plan.mirror.axis,0);assert.equal(plan.fabrics.length,2);
  },
  cuts(){
   // The lessons name real cut sets, and ranking them never loses or repeats one.

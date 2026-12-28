@@ -1,4 +1,4 @@
-importScripts(...['geometry','viewport','organic','surface','flatten','cut-lessons','shapes','plan','pieces','sewing'].map(n=>n+'.js?v=plan2'));
+importScripts(...['geometry','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','pieces','details','sewing'].map(n=>n+'.js?v=plan3'));
 onmessage=({data})=>{
  try{
   postMessage({plan:buildPlan(data.model,data.options,text=>postMessage({text}))});

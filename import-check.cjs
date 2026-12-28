@@ -55,3 +55,18 @@ async function riggedModel(){
  assert.equal(model.v[2][2],1);
 }
 riggedModel().catch(e=>{console.error(e);process.exitCode=1});
+// A model with too many triangles is simplified instead of refused.
+(async()=>{
+ const context=vm.createContext({DataView,TextDecoder,Uint8Array,Uint8ClampedArray,atob,setTimeout});
+ vm.runInContext(['geometry','viewport','organic','surface','simplify','flatten','plan','reduce','import'].map(n=>fs.readFileSync('dist/'+n+'.js','utf8')).join('\n;\n')+';globalThis.open=importModel',context);
+ const n=68,faces=[],at=(i,j)=>{const a=2*Math.PI*(i%n)/n,b=2*Math.PI*(j%n)/n;return [(10+4*Math.cos(b))*Math.cos(a),(10+4*Math.cos(b))*Math.sin(a),4*Math.sin(b)]};
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++)faces.push([at(i,j),at(i+1,j),at(i+1,j+1)],[at(i,j),at(i+1,j+1),at(i,j+1)]);
+ const view=new DataView(new ArrayBuffer(84+50*faces.length));view.setUint32(80,faces.length,true);
+ faces.forEach((t,i)=>t.flat().forEach((x,k)=>view.setFloat32(84+50*i+12+4*k,x,true)));
+ const said=[],{model}=await context.open([{name:'ring.stl',size:view.byteLength,arrayBuffer:async()=>view.buffer}],text=>said.push(text));
+ assert(faces.length>9000&&model.f.length<=5000&&model.f.length>4000,'Got '+model.f.length);
+ assert.match(said.join(),/Simplifying 9,248 triangles/);assert.match(model.warnings.join(),/9,248/);
+ assert(Math.abs(Math.max(...model.v.map(p=>p[0]))-14)<.1,'The size changed');
+ const far=Math.max(...model.v.map(([x,y,z])=>Math.abs(Math.hypot(Math.hypot(x,y)-10,z)-4)));assert(far<.15,'The ring moved by '+far);
+ console.log('PASS detailed import');
+})().catch(error=>{console.error(error);process.exitCode=1});

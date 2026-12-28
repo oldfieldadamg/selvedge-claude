@@ -172,7 +172,7 @@ el('file').onchange=async e=>{
  input.disabled=true;
  el('msg').textContent='Reading model…';
  try{
-  const imported=await importModel([...input.files]);
+  const imported=await importModel([...input.files],text=>{el('msg').textContent=text});
   partState=null;planReset();
   current=imported.model;
   name=imported.name;

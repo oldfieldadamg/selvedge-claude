@@ -12,9 +12,11 @@ function colorName(rgb){
 const shadeGap=(a,b)=>Math.hypot(.5*(a[0]-b[0]),a[1]-b[1],a[2]-b[2]);
 const areaOf=(s,faces)=>faces.reduce((a,i)=>a+triangleArea(s,i),0);
 // Give a surface its cloth colors and detail marks, numbered across the model.
-function dressSurface(s,plan,total){
+function dressSurface(s,plan,total,shells=[]){
+ refineInk(s,plan.surfaces);
  const colors=readColors(s,plan.surfaces,plan.palette);
  if(!plan.palette.length)plan.palette.push({rgb:[226,196,150],lab:labColor([226,196,150]),area:1,id:0});
+ paintCovered(s,colors,plan.palette,shells);
  const region=colorRegions(s,colors.map((c,i)=>c||(s.src[i]<0?null:plan.palette[0].rgb)),plan.palette,total),first=plan.details.length;
  for(const d of region.details){
   d.id+=first;
@@ -22,7 +24,10 @@ function dressSurface(s,plan,total){
   const cloth=new Map();region.group.forEach((g,i)=>{if(g===d.id-first)cloth.set(region.fabric[i],(cloth.get(region.fabric[i])||0)+1)});
   const base=plan.palette[Math.max(0,[...cloth].sort((a,b)=>b[1]-a[1])[0]?.[0]??0)].lab,kept=[];
   for(const c of d.colors)if((d.cavity||colorGap(plan.palette[c].lab,base)>(d.solid>2?13:19))&&!kept.some(k=>shadeGap(plan.palette[k].lab,plan.palette[c].lab)<21))kept.push(c);
-  d.colors=kept;d.faint=!kept.length&&!d.cavity;
+  d.colors=kept;
+  // Specks of a photo texture differ less from the cloth than drawn marks do.
+  d.contrast=Math.max(0,...kept.map(c=>colorGap(plan.palette[c].lab,base)));
+  d.faint=!d.cavity&&(!kept.length||(d.solid<1&&d.contrast<44)||kept.every(c=>shadeGap(plan.palette[c].lab,base)<14));
  }
  plan.details.push(...region.details);
  s.label=region.fabric.map(x=>x<0?0:x);s.ink=region.group.map(x=>x<0?-1:x+first);
@@ -63,7 +68,8 @@ function collectParts(model,plan,options,report){
  let body=mirrored?halveSurface(host.s):subSurface(host.s,[...host.s.f.keys()]);
  refineSurface(body,PITCH);
  report('Reading fabric colors…');
- const details=dressSurface(body,plan,areaOf(body,[...body.f.keys()]));
+ const others=c=>sorted.list.filter(o=>o!==c&&o.role!=='buried'&&o.role!=='trim').map(o=>o.s);
+ const details=dressSurface(body,plan,areaOf(body,[...body.f.keys()]),others(host));
  closeHoles(body,mirrored);
  report('Finding limbs and neck…');
  const split=splitParts(body,mirrored,details);
@@ -83,7 +89,7 @@ function collectParts(model,plan,options,report){
   }else if(middle)s=halveSurface(s);
   refineSurface(s,plate?1.6:PITCH);
   const mask=maskTexture(s,plan);
-  const marks=mask?plainSurface(s,plan):dressSurface(s,plan,areaOf(s,[...s.f.keys()]));
+  const marks=mask?plainSurface(s,plan):dressSurface(s,plan,areaOf(s,[...s.f.keys()]),others(c));
   part.mask=mask;
   if(!plate){closeHoles(s,middle);s=closeCavities(s,marks,middle);roundSurface(s,1.4,middle)}
   parts.push({...part,surface:s});
@@ -409,6 +415,7 @@ function buildPlan(model,options={},report=()=>{}){
   const d=plan.details[m.detail],spans=p.fold&&p.assessed.piece.f.some((t,i)=>parts[p.part].surface.ink[p.faces[i]]===m.detail&&t.some(k=>p.assessed.piece.v[k][0]===0));
   d.used=true;(d.pieces||=[]).push(p.id);d.count=Math.max(d.count||0,spans?1:p.fold?2:p.copies);
  }
+ measureDetails(plan);nameDetails(plan);
  orderWork(plan,front);
  for(const p of plan.pieces)for(const r of p.runs)if(r.type==='seam')addNotches(r);
  for(const p of plan.pieces){p.shape=drawPiece(p);p.shape.clear=clearCircle(p.shape.outline);p.shape.label=clearCircle(p.shape.outline,p.shape.marks.flatMap(m=>m.loops));if(p.shape.label.r<.55*p.shape.clear.r)p.shape.label=p.shape.clear;p.key='p'+(++plannedPieces)}
@@ -427,7 +434,7 @@ function publishPlan(plan){
   fit:plan.fit,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
   palette:plan.palette.map(p=>({hex:hexColor(p.rgb),word:colorName(p.rgb)})),
   parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,flat:!!p.flat,mirrored:!!p.mirrored})),
-  details:plan.details.map(d=>({id:d.id,used:!!d.used,line:d.line,cavity:d.cavity,colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
+  details:plan.details.map(d=>({id:d.id,used:!!d.used,line:d.line,cavity:d.cavity,kind:d.kind||'marking',under:!!d.under,wide:d.wide||0,flat:d.flat||0,edge:d.edge||0,layers:d.layers||[],colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
   seams:plan.seams.filter(s=>s.id).map(s=>({id:s.id,part:s.part,sides:s.sides,solid:s.solid,gap:!!s.gap})).sort((a,b)=>a.id-b.id),
   pieces:plan.pieces.map(p=>({id:p.id,letter:p.letter,name:p.name,part:p.part,fabric:fabricOf(p.fabric),copies:p.copies,fold:p.fold,both:p.both,key:p.key,width:Number.isFinite(p.width)?p.width:null,peak:p.peak,rms:p.rms,area:p.area*(p.fold?2:1),shape:p.shape})),
   mesh:displayMesh(plan)

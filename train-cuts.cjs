@@ -6,7 +6,7 @@
 // drawing by anyone else is used. Every fifth shape is held back for testing.
 const fs=require('node:fs'),vm=require('node:vm');
 const ctx=vm.createContext({console,structuredClone});
-vm.runInContext(['geometry','shell','viewport','organic','surface','flatten','shapes','plan'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+String.raw`
+vm.runInContext(['geometry','shell','viewport','organic','surface','simplify','flatten','shapes','plan'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+String.raw`
 // Generated training shapes: a profile swept along a straight or bent spine.
 function basicShape(o){
  const {size=40,wide=1,deep=1,square=2,full=0,tip=0,taper=0,waist=0,bend=0,open=0,center=false,spin=[0,0,0]}=o;

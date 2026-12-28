@@ -1,8 +1,8 @@
 // Static geometry only. Weld matching positions so normals and UV splits do not become cuts.
-function triangleBuilder(limit=6000) {
+function triangleBuilder(limit=MODEL_MOST) {
  const v=[], f=[], positions=new Map();
  function add(points) {
-  if(f.length>=limit) throw Error('Simplify the model to '+limit+' triangles or fewer.');
+  if(f.length>=limit) throw Error('This model has more than '+limit.toLocaleString('en-US')+' triangles. Reduce it in a 3D editor first.');
   const face=points.map(p=>{
    if(p.length!==3 || !p.every(Number.isFinite)) throw Error('Invalid vertex coordinates.');
    const k=p.join(',');
@@ -67,7 +67,7 @@ async function readGLTF(json,bin,files){
   return {count:a.count,get(i){if(!Number.isInteger(i)||i<0||i>=a.count)throw Error('Invalid geometry index.');
    return Array.from({length:n},(_,j)=>dv[spec[1]]((a.byteOffset||0)+i*stride+j*spec[0],true)/(a.normalized?2**(8*spec[0])-1:1))}};
  }
- const mesh=triangleBuilder(6000),surfaces=[],images=new Map(),warnings=new Set();
+ const mesh=triangleBuilder(),surfaces=[],images=new Map(),warnings=new Set();
  for(const material of json.materials||[]){
   const ref=material.pbrMetallicRoughness?.baseColorTexture;
   const source=json.textures?.[ref?.index]?.source;
@@ -199,7 +199,7 @@ function separateSheets(model){
  model.v=verts;
  return shared.length;
 }
-async function importModel(files){
+async function importModel(files,report=()=>{}){
  const models=files.filter(f=>/\.(obj|stl|glb|gltf)$/i.test(f.name));
  if(models.length!==1)throw Error('Select one model, plus any glTF buffer files.');
  if(files.reduce((n,f)=>n+f.size,0)>32e6)throw Error('Select files totalling less than 32 MB.');
@@ -208,6 +208,7 @@ async function importModel(files){
  if(ext==='obj')model=parseOBJ(await file.text());
  else if(ext==='stl')model=readSTL(await file.arrayBuffer());
  else{const {json,bin}=ext==='glb'?unpackGLB(await file.arrayBuffer()):{json:JSON.parse(await file.text())};model=await readGLTF(json,bin,files)}
+ if(model.f.length>MODEL_LIMIT){report('Simplifying '+model.f.length.toLocaleString('en-US')+' triangles…');await new Promise(r=>setTimeout(r,40));model=reduceModel(model)}
  meshData(model);return {model,name:file.name};
 }
 

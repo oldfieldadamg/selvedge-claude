@@ -41,7 +41,8 @@ function findMirror(model,preferred='auto'){
  };
  const scores=[0,1,2].map(score);
  let axis=preferred==='auto'?scores.indexOf(Math.max(...scores)):Number(preferred);
- const match=scores[axis]??0;
+ if(preferred==='auto'&&model.mirrorAxis>=0)axis=model.mirrorAxis;
+ const match=preferred==='auto'&&model.mirrorAxis>=0?Math.max(.95,scores[axis]):scores[axis]??0;
  if(preferred==='none'||match<.9)axis=-1;
  return {axis,match,center,size,scores};
 }
@@ -71,8 +72,8 @@ function nearestColor(palette,rgb){
  return best;
 }
 // Separate fabric areas from drawn details, and dissolve ink outlines.
-function colorRegions(s,colors,palette,total,overrides={}){
- const labels=colors.map(c=>c?nearestColor(palette,c):-1);
+function colorRegions(s,colors,palette,total){
+ const labels=mergeShades(s,colors.map(c=>c?nearestColor(palette,c):-1),colors,palette,total);
  const around=vertexFaces(s);
  const {patch,groups,near}=facePatches(s,labels);
  const rim=new Set();
@@ -89,20 +90,31 @@ function colorRegions(s,colors,palette,total,overrides={}){
   for(let k=0;k<3;k++)c[k]/=area;
   let outward=0;for(const {x,m} of data)outward+=dot(sub(m,c),x)/2;
   // On half a symmetric part the sideways component cancels.
-  const spread=Math.hypot(faces.some(i=>s.f[i].some(k=>s.v[k][0]===0))?0:n[0],n[1],n[2])/area;
+  if(faces.some(i=>s.f[i].some(k=>s.v[k][0]===0)))n[0]=0;
+  const spread=Math.hypot(...n)/area;
   const reach=Math.max(...faces.flatMap(i=>s.f[i].map(k=>depth[k])));
-  return {area,center:c,spread,outward,reach};
+  return {area,center:c,spread,outward,reach,facing:n.map(x=>x/(spread*area||1))};
  };
  const info=groups.map(describe);
+ const beside=groups.map(()=>new Set());
+ s.f.forEach((_,i)=>{for(const j of near[i])if(patch[j]!==patch[i])beside[patch[i]].add(patch[j])});
+ const tone=i=>palette[labels[groups[i][0]]]?.lab||[0,0,0];
  const isPanel=info.map((g,i)=>{
   if(labels[groups[i][0]]<0)return false;
   if(g.reach<1.1)return false;
+  // A drawn shape lying on one piece of cloth, such as a big eye, is sewn onto
+  // it. Setting it in would need a seam around a hole.
+  const large=[...beside[i]].filter(j=>info[j].area>.5*g.area);
+  if(large.length===1&&info[large[0]].area>2*g.area&&g.spread>.75&&g.area<.07*total&&colorGap(tone(i),tone(large[0]))>30)return false;
   if(g.area>.035*total)return true;
   return g.area>.004*total&&g.spread<.55&&g.outward>0;
  });
  if(!isPanel.some(Boolean))isPanel[info.reduce((a,g,i)=>g.area>info[a].area?i:a,0)]=true;
  // Join touching non-fabric patches: an eye is one detail, not four colors.
  const loose=facePatches(s,s.f.map(()=>0),i=>!isPanel[patch[i]]);
+ // Depth of a whole detail, not of each ring of color inside it.
+ const shore=new Set();for(const [k,list] of edgeFaces(s))if(list.length===2&&isPanel[patch[list[0]]]!==isPanel[patch[list[1]]]){shore.add(Math.floor(k/EDGE));shore.add(k%EDGE)}
+ const deep=shore.size?geodesic(s,shore,around):null;
  const details=[],group=s.f.map(()=>-1);
  for(const faces of loose.groups){
   const neighbours=new Set();
@@ -110,20 +122,36 @@ function colorRegions(s,colors,palette,total,overrides={}){
   const inks=new Map();
   for(const i of faces)if(labels[i]>=0)inks.set(labels[i],(inks.get(labels[i])||0)+triangleArea(s,i));
   const d=describe(faces),fabrics=new Set([...neighbours].map(p=>labels[groups[p][0]]));
-  const solid=Math.max(...faces.map(i=>info[patch[i]].reach));
-  const outline=fabrics.size>1&&solid<1.1;
+  const solid=deep?faces.reduce((x,i)=>Math.max(x,...s.f[i].map(k=>deep[k])),0):d.reach;
+  // Outlines and strips of blended color between two fabrics are not details.
+  const outline=fabrics.size>1&&(solid<1.1||(solid<2.2&&d.area>6*solid*solid));
   if(outline)continue;
   const id=details.length;
   for(const i of faces)group[i]=id;
-  details.push({id,faces:faces.length,...d,solid,line:solid<1.1,cavity:d.outward<0&&d.spread<.8&&d.area>.004*total,
-   colors:[...inks].sort((a,b)=>b[1]-a[1]).filter(([,a])=>a>.06*d.area).map(([k])=>k)});
+  // Closing a hollow must not cut the body in two, as a band around the waist would.
+  const hollow=()=>{const own=new Set(faces),rest=facePatches(s,s.f.map(()=>0),i=>!own.has(i)).groups.map(g=>areaOf(s,g)).sort((a,b)=>b-a);return rest.slice(1).reduce((a,b)=>a+b,0)<.02*total};
+  // Small strong colors count as well: eyes on a face patch cover little of it.
+  // Slivers of a neighbouring cloth along the rim do not.
+  const main=[...inks].sort((a,b)=>b[1]-a[1])[0]?.[0],inner=new Map();
+  for(const p of new Set(faces.map(i=>patch[i])))if(![...beside[p]].some(q=>isPanel[q])){const k=labels[groups[p][0]];inner.set(k,(inner.get(k)||0)+info[p].area)}
+  const strong=k=>inner.get(k)>.8&&colorGap(palette[k].lab,palette[main].lab)>40&&[...fabrics].every(c=>!palette[c]||colorGap(palette[k].lab,palette[c].lab)>25);
+  details.push({id,faces:faces.length,...d,solid,line:solid<1.1,cavity:d.outward<0&&d.spread<.8&&d.area>.004*total&&hollow(),
+   colors:[...inks].sort((a,b)=>b[1]-a[1]).filter(([k,a])=>a>.06*d.area||strong(k)).map(([k])=>k)});
  }
  // Cloth continues underneath details, taken from the nearest fabric patch.
  const seeds=new Map();
  s.f.forEach((t,i)=>{if(isPanel[patch[i]])for(const k of t)seeds.set(labels[i],(seeds.get(labels[i])||new Set()).add(k))});
  const fields=[...seeds].map(([label,set])=>({label,d:geodesic(s,set,around)}));
+ // A detail between two fabrics lies on the one it borders most, so that the
+ // seam between them goes around a face or an eye and not through it.
+ const under=details.map(()=>new Map());
+ for(const [k,list] of edgeFaces(s))for(const [i,j] of list.length===2?[list,[list[1],list[0]]]:[])if(group[i]>=0&&isPanel[patch[j]]){
+  const m=under[group[i]];m.set(labels[j],(m.get(labels[j])||0)+len(sub(s.v[Math.floor(k/EDGE)],s.v[k%EDGE])));
+ }
+ const base=under.map(m=>[...m].sort((a,b)=>b[1]-a[1])[0]?.[0]);
  const fabric=s.f.map((t,i)=>{
   if(isPanel[patch[i]])return labels[i];
+  if(group[i]>=0&&base[group[i]]!=null)return base[group[i]];
   let best=fields[0].label,gap=Infinity;
   for(const {label,d} of fields){const x=d[t[0]]+d[t[1]]+d[t[2]];if(x<gap){gap=x;best=label}}
   return best;
@@ -793,9 +821,9 @@ function sortComponents(model,mirror){
 }
 function flipSurface(s){s.f=s.f.map(([a,b,c])=>[a,c,b]);s.bc=s.bc.map(([a,b,c])=>[a,c,b]);return s}
 
-function splitParts(source,mirrored,details,round=2.2){
+function splitParts(source,mirrored,details,round=2.2,allowed=2.5){
  let s=closeCavities(source,details,mirrored),tag=1;
- roundSurface(s,gentleRadius(s,round),mirrored);
+ roundSurface(s,simplerRadius(s,round,mirrored,allowed),mirrored);
  const parts=[];let found=findLimbs(s,mirrored);
  for(let pass=0;pass<5;pass++){
   const paired=found.filter(l=>!l.middle),use=paired.length?paired:found.slice(0,1);
