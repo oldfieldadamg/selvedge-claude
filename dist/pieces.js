@@ -148,7 +148,7 @@ function findCorners(part,assessed,roles){
   return true;
  });
 }
-function traceRuns(part,assessed,roles,sharp){
+function traceRuns(part,assessed,roles,sharp,final=false){
  const {piece,flat,fold}=assessed,{u,v,loop}=flat,n=loop.length;
  const corner=loop.map((k,i)=>sharp.has(piece.from[k])&&!(roles[i].type==='fold'&&roles[(i+n-1)%n].type==='fold'));
  let start=fold?0:corner.findIndex(Boolean);if(start<0)start=0;
@@ -158,8 +158,10 @@ function traceRuns(part,assessed,roles,sharp){
   if(!runs.length||corner[i])runs.push({type:roles[i].type,other:roles[i].other,ids:[loop[i]],keys:[]});
   const r=runs[runs.length-1];r.ids.push(loop[(i+1)%n]);r.keys.push(roles[i].k);
  }
+ // Lengths are matched on the full edge; the drawn edge has its loops removed.
+ const laid=r=>{const raw=r.ids.map(k=>[u[k],v[k]]);return final?untieRun(raw):raw};
  for(const r of runs){
-  const raw=r.ids.map(k=>[u[k],v[k]]);
+  const raw=laid(r);
   r.points=r.type==='seam'||r.type==='open'?easeCurve(raw,.9,part.flat?2:7):[raw[0],raw[raw.length-1]];
   r.from=piece.from[r.ids[0]];r.to=piece.from[r.ids[r.ids.length-1]];
   r.solid=r.ids.reduce((sum,k,i)=>i?sum+len(sub(piece.v[k],piece.v[r.ids[i-1]])):0,0);
@@ -175,10 +177,23 @@ function traceRuns(part,assessed,roles,sharp){
  // Smoothing can overshoot at a tight corner. Ease those edges less.
  for(const rounds of [2,0]){
   const tangled=tangledRuns(runs);if(!tangled.size)break;
-  for(const r of tangled)if(r.type==='seam'||r.type==='open'){const raw=r.ids.map(k=>[u[k],v[k]]);r.points=rounds?easeCurve(raw,.9,rounds):raw}
+  for(const r of tangled)if(r.type==='seam'||r.type==='open'){const raw=laid(r);r.points=rounds?easeCurve(raw,.9,rounds):raw}
  }
  for(const r of runs)r.length=lengthOf(r.points);
  return runs;
+}
+// Where strained cloth makes an edge loop over itself, the loop is cut off at
+// the crossing. The little length it held is eased in while sewing.
+function untieRun(points){
+ const out=points.map(p=>p.slice()),turn=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+ for(let i=0;i<out.length-3;i++)for(let j=out.length-2;j>i+1;j--){
+  const a=out[i],b=out[i+1],c=out[j],d=out[j+1],x=turn(a,b,c),y=turn(a,b,d);
+  if(x*y>=0||turn(c,d,a)*turn(c,d,b)>=0)continue;
+  let loop=0;for(let k=i+1;k<j;k++)loop+=Math.hypot(out[k+1][0]-out[k][0],out[k+1][1]-out[k][1]);
+  if(loop>12)continue;
+  out.splice(i+1,j-i,mix(c,d,x/(x-y)));break;
+ }
+ return out;
 }
 // Stitch runs of one piece that cross each other or the fold.
 function tangledRuns(runs){
@@ -270,7 +285,8 @@ function readMarks(part,assessed,plan){
    if(color!==s.label[i]){cells[n]=owner[q];kind[n]=color}
   }
   for(const id of new Set(cells)){
-   if(id<0||plan.details[id].faint)continue;
+   // Specks about a millimetre wide on a small plush are color noise.
+   if(id<0||plan.details[id].faint||plan.details[id].area<.4)continue;
    const d=plan.details[id],on=cells.map(x=>x===id?1:0),loops=outlineCells(grid,on,d.line?1:2,d.line?.15:.5);
    if(!loops.length)continue;
    const layers=d.colors.length<2?[]:d.colors.map(color=>({color,loops:outlineCells(grid,kind.map((k,n)=>k===color&&cells[n]===id?1:0),1,.35)})).filter(l=>l.loops.length);

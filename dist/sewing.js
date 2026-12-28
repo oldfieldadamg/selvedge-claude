@@ -133,6 +133,7 @@ function draftPart(plan,index,front){
   const faces=[];s.panel.forEach((x,i)=>{if(x===label)faces.push(i)});
   const a=assessPanel(s,faces,context,{rounds:70});
   if(!a){plan.notes.push({level:'warn',text:part.name+' has an area that could not be laid flat. Simplify that part of the model.'});continue}
+  a.flat=untangle(a.piece,a.flat,a.fold);
   drafts.push({label,faces,assessed:a,roles:edgeRoles(part,label,a,edges)});
  }
  // Corners found on either side of a seam divide both sides at the same place.
@@ -166,7 +167,7 @@ function draftPart(plan,index,front){
 const seamName=r=>Math.min(...r.keys);
 // Both sides of every seam are pulled to one shared length before drawing.
 function matchLengths(part,drafts,sharp){
- for(const d of drafts)d.scale=new Map();
+ for(const d of drafts){d.scale=new Map();d.own=d.assessed.flat}
  for(let pass=0;pass<6;pass++){
   const sides=new Map();let worst=0;
   for(const d of drafts){
@@ -174,7 +175,7 @@ function matchLengths(part,drafts,sharp){
    for(const r of d.runs)if(r.type==='seam'&&r.other!==d.label){const k=seamName(r);if(!sides.has(k))sides.set(k,[]);sides.get(k).push(r.length)}
   }
   for(const l of sides.values())if(l.length===2)worst=Math.max(worst,Math.abs(l[0]-l[1])/Math.max(4,l[0]));
-  if(worst<.008||pass===5)break;
+  if(worst<.004||pass===5)break;
   for(const d of drafts){
    const {piece,fold,flat}=d.assessed,index=new Map();
    flat.loop.forEach((k,i)=>index.set(d.roles[i].k,edgeId(k,flat.loop[(i+1)%flat.loop.length])));
@@ -183,10 +184,19 @@ function matchLengths(part,drafts,sharp){
     const pull=Math.max(.85,Math.min(1.18,(l[0]+l[1])/2/r.length));
     for(const k of r.keys){const e=index.get(k);d.scale.set(e,(d.scale.get(e)??1)*pull)}
    }
-   const next=flattenPanel(piece,{rounds:18,stiff:16,fold,start:flat,scale:d.scale});
+   // The edge keeps its own shape while it grows or shrinks. Without these ties
+   // it would take up the difference in small ripples nobody can sew.
+   const L=flat.loop,links=[];
+   for(const span of [3,6])for(let i=0;i<L.length;i++){
+    const a=L[i],b=L[(i+span)%L.length];let grow=0;
+    for(let j=0;j<span;j++)grow+=d.scale.get(edgeId(L[(i+j)%L.length],L[(i+j+1)%L.length]))??1;
+    links.push([a,b,Math.hypot(d.own.u[a]-d.own.u[b],d.own.v[a]-d.own.v[b])*grow/span,8]);
+   }
+   const next=flattenPanel(piece,{rounds:18,stiff:16,fold,start:flat,scale:d.scale,links});
    if(next&&next.flips<=flat.flips+.002)d.assessed.flat=next;
   }
  }
+ for(const d of drafts)d.runs=traceRuns(part,d.assessed,d.roles,sharp,true);
 }
 // Neighbouring runs shared by the same two pieces are one seam with a corner in it.
 function joinRuns(drafts){

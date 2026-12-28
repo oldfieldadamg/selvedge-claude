@@ -2,7 +2,7 @@
 // node sewing-check.cjs <case>, or all of them side by side without a name.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const ctx=vm.createContext({console,structuredClone});
-vm.runInContext(['geometry','shell','viewport','organic','surface','flatten','plan','pieces','sewing','sheet'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
+vm.runInContext(['geometry','shell','viewport','organic','surface','flatten','cut-lessons','shapes','plan','pieces','sewing','sheet'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
 // Keep the working copy of the last plan so checks can look inside it.
 let inner;publishPlan=(old=>plan=>{inner=plan;return old(plan)})(publishPlan);
 globalThis.inside=()=>inner;
@@ -172,6 +172,44 @@ const cases={
   for(const m of parts){const b=model.v.length;model.v.push(...m.v);model.f.push(...m.f.map(t=>t.map(k=>k+b)));model.surfaces.push(...m.f.map(()=>({color:BLUE})))}
   const plan=ctx.buildPlan(model);promises(plan,model);
   assert(plan.parts.filter(p=>p.pair).length>=2,'Separate limbs should pair up');
+ },
+ cuts(){
+  // The lessons name real cut sets, and ranking them never loses or repeats one.
+  const names=vm.runInContext('CUT_NAMES',ctx),sets=vm.runInContext('CUT_SETS',ctx),lessons=vm.runInContext('CUT_LESSONS',ctx);
+  for(const kind of ['single','center']){
+   const all=names.filter(n=>sets[n].kind===kind);
+   assert(lessons[kind].length>200);
+   for(const [shape,best] of lessons[kind]){assert.equal(shape.length,10);assert(shape.every(Number.isFinite));assert(best.length&&best.every(([k,loss])=>all[k]&&loss>=0))}
+   const ranked=ctx.suggestCuts(kind,lessons[kind][0][0]);
+   assert.equal(ranked.length,all.length);assert.equal(new Set(ranked).size,all.length);
+  }
+  // A trunk open at both ends has no pattern until a seam opens it.
+  const rim=16,rows=12,tube={v:[],f:[]};
+  for(let r=0;r<=rows;r++)for(let k=0;k<rim;k++)tube.v.push([5*Math.cos(2*Math.PI*k/rim),5*Math.sin(2*Math.PI*k/rim),30*r/rows]);
+  for(let r=0;r<rows;r++)for(let k=0;k<rim;k++){const a=r*rim+k,b=r*rim+(k+1)%rim;tube.f.push([a,b,b+rim],[a,b+rim,a+rim])}
+  const blank=x=>tube.f.map(()=>x),s={...tube,src:blank(0),bc:tube.f.map(()=>[[1,0,0],[0,1,0],[0,0,1]]),tag:blank(-1),label:blank(0),ink:blank(-1),zone:blank(0)},labels=blank(0);
+  const context={mirrored:false,standard:true,up:[0,0,1],smallest:1,detail:()=>false,mark:()=>false,spine:()=>[],carry:o=>{for(const n of ['label','ink','zone'])s[n]=o.map(i=>s[n][i])}};
+  assert.equal(ctx.assessPanel(s,s.f.map((_,i)=>i),context),null);
+  ctx.shapePanels(s,labels,context,.12);ctx.joinPanels(s,labels,context,.12);
+  const pieces=[...new Set(labels)];
+  assert(pieces.length>=1&&pieces.length<=3,'A plain tube took '+pieces.length+' pieces');
+  for(const l of pieces){const r=ctx.assessPanel(s,labels.map((x,i)=>x===l?i:-1).filter(i=>i>=0),context);assert(r&&r.flat.p95<.12,'The tube does not lie flat')}
+ },
+ stump(){
+  // An arm taken off too low leaves a stump, which must be taken with it as one part.
+  const model=creature({painted:false,tail:false});
+  vm.runInContext('let split;splitParts=(old=>(s,...rest)=>{split=[copySurface(s),...rest];return old(s,...rest)})(splitParts);globalThis.stump='+(model=>{
+   collectParts(model,{surfaces:model.surfaces,palette:[],details:[],parts:[],pieces:[],seams:[],trims:[],notes:[],fit:.12},{},()=>{});
+   const [s,mirrored]=split,arm=findLimbs(s,mirrored).filter(l=>!l.middle).sort((a,b)=>s.v[b.tip][2]-s.v[a.tip][2])[0],low={...arm,x:.45*arm.x},count=s.v.length;
+   low.area=s.f.reduce((a,t,i)=>a+(t.every(k=>low.field[k]<low.x)?triangleArea(s,i):0),0);
+   const {rest}=detachLimbs(copySurface(s),[low],mirrored,1),again=findLimbs(rest,mirrored),whole=extendLimb(low,again,rest,1,1,count);
+   const parts=whole&&detachLimbs(copySurface(s),[whole],mirrored,1);
+   return {arm:arm.area,low:low.area,whole:whole?.area,left:parts&&findLimbs(parts.rest,mirrored).filter(l=>!l.middle).length};
+  }).toString(),ctx);
+  const r=ctx.stump(model);
+  assert(r.low<.7*r.arm,'The first cut should be too low');
+  assert(r.whole>.8*r.arm&&r.whole<1.3*r.arm,'Expected the whole arm, '+r.arm.toFixed(0)+', got '+r.whole);
+  assert.equal(r.left,1,'Only the leg should be left');
  }
 };
 const [only]=process.argv.slice(2);

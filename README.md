@@ -23,12 +23,14 @@ Imports over 250 triangles start in Sewing plan. It drafts a connected set of cl
 1. The base-color texture is sampled on the surface. Large color areas become separate fabrics with a seam on the color line, even where that line crosses triangles. Small markings stay on one piece as appliqué or embroidery. A plain gray mask is reported as an unknown color.
 2. If the model is symmetric, one half is drafted. Center pieces are cut on a fold and the rest are mirrored pairs. Otherwise both sides are drafted separately.
 3. Limbs that narrow at the base are closed and stuffed separately, then ladder stitched over a marked outline. A neck becomes a sewn seam. No skeleton is needed.
-4. Front and back seams, darts and soles are added where they save more stretch than they cost in sewing. Tune this with Shaping under Planning options.
+4. Panels are cut where that saves more stretch than it costs in sewing. The planner tries single seams, darts and standard cut sets such as front and back, sides with a strip, wedges, or two halves. It rejoins neighbours whose seam saves too little. Tune this with Shaping under Planning options.
 5. Both sides of every seam are drafted to one length. The Seam length check lists them at the finished size.
 
 The Fit view shows how far the cloth must stretch or ease: about 15% at amber, 30% or more at red. Nothing is simulated beyond that. Fabric thickness, stuffing pressure and measured stretch are not included, and the plan needs a scrap test. Part names are guesses from position. The SVG has a section per fabric with notches, seam numbers, nap arrows, placement outlines and a turning gap, plus appliqué and felt templates. Files opened without a server plan on the page itself, which pauses while it works.
 
-Files: surface.js (mesh cuts and caps), flatten.js (flattening), plan.js (symmetry, limbs, panels), pieces.js (stitch lines and marks), sewing.js (the whole plan), sheet.js (SVG), planner.js (screen), planner-worker.js. Run node sewing-check.cjs for an invented creature in six variants; it uses several processor cores for about a minute. Add a case name to run one.
+Which standard cuts come first is learned. train-cuts.cjs generates balls, eggs, tubes, cones, boxes, pears, fins and similar shapes from formulas, measures how flat each cut set makes them, and writes the results to dist/cut-lessons.js. A new region is compared with the most similar shapes there. Every other cut set is still tried, but must win by more. No pattern or model by anyone else was used. Rebuild with node train-cuts.cjs measure 0 40 lessons.jsonl, then node train-cuts.cjs write lessons.jsonl.
+
+Files: surface.js (mesh cuts and caps), flatten.js (flattening), shapes.js (standard cuts), cut-lessons.js (learned order), plan.js (symmetry, limbs, panels), pieces.js (stitch lines and marks), sewing.js (the whole plan), sheet.js (SVG), planner.js (screen), planner-worker.js. Run node sewing-check.cjs for an invented creature in six variants, the standard cuts and limb detection; it uses several processor cores for about a minute. Add a case name to run one.
 
 ## Geometry workflow
 

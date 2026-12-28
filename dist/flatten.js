@@ -215,14 +215,16 @@ function strainOf(s,u,v,rest,area){
 
 // Round off features too small to sew. Two passes of the same filter restore
 // the size of larger forms, so limbs keep their girth while fingers merge.
+// `radius` may differ from vertex to vertex.
 function roundSurface(s,radius,mirrored){
+ const at=Array.isArray(radius)?(a,b)=>radius[a]*radius[b]:()=>radius*radius;
  const n=s.v.length,mass=new Float64Array(n),links=new Map();
  for(const t of s.f){
   const p=t.map(k=>s.v[k]),area=len(cross(sub(p[1],p[0]),sub(p[2],p[0])))/2;
   for(let j=0;j<3;j++){
    mass[t[j]]+=area/3;
    const a=sub(p[(j+1)%3],p[j]),b=sub(p[(j+2)%3],p[j]),w=Math.max(.02,Math.min(8,dot(a,b)/Math.max(1e-9,len(cross(a,b)))/2)),k=edgeId(t[(j+1)%3],t[(j+2)%3]);
-   links.set(k,(links.get(k)||0)+w*radius*radius);
+   links.set(k,(links.get(k)||0)+w*at(t[(j+1)%3],t[(j+2)%3]));
   }
  }
  for(let i=0;i<n;i++)mass[i]=Math.max(mass[i],1e-6);
@@ -235,6 +237,89 @@ function roundSurface(s,radius,mirrored){
  });
  s.v=s.v.map((p,i)=>[flat?.[i]?0:out[0][i],out[1][i],out[2][i]]);
  return s;
+}
+// Rounding would shrink a leg thinner than its own radius to a thread. Tubes a
+// quarter as long as the model get a smaller radius; short ones, such as fingers
+// and bills, are still rounded off.
+function gentleRadius(s,radius){
+ const n=s.v.length,shell=coarsenSurface(subSurface(s,[...s.f.keys()]),2.2),around=vertexFaces(s),near=neighborLists(s),limit=2.1*radius,thick=new Float64Array(n).fill(Infinity);
+ // Triangles near a point are looked up in a grid of cells.
+ const cell=limit,grid=new Map(),slot=(x,y,z)=>(x+512)*1048576+(y+512)*1024+z+512;
+ for(const t of shell.f){
+  const [a,b,c]=t.map(k=>shell.v[k]),one={a,u:sub(b,a),w:sub(c,a)},from=[0,1,2].map(k=>Math.floor(Math.min(a[k],b[k],c[k])/cell)),to=[0,1,2].map(k=>Math.floor(Math.max(a[k],b[k],c[k])/cell));
+  for(let x=from[0];x<=to[0];x++)for(let y=from[1];y<=to[1];y++)for(let z=from[2];z<=to[2];z++){const k=slot(x,y,z);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(one)}
+ }
+ for(let i=0;i<n;i++){
+  const o=s.v[i],d=[0,0,0];
+  for(const j of around[i]){const [a,b,c]=s.f[j].map(k=>s.v[k]),x=cross(sub(b,a),sub(c,a));for(let k=0;k<3;k++)d[k]-=x[k]}
+  const l=len(d)||1;for(let k=0;k<3;k++)d[k]/=l;
+  const far=[0,1,2].map(k=>o[k]+limit*d[k]),from=[0,1,2].map(k=>Math.floor(Math.min(o[k],far[k])/cell)),to=[0,1,2].map(k=>Math.floor(Math.max(o[k],far[k])/cell));let best=limit;
+  for(let x=from[0];x<=to[0];x++)for(let y=from[1];y<=to[1];y++)for(let z=from[2];z<=to[2];z++)for(const {a,u,w} of grid.get(slot(x,y,z))||[]){
+   const hx=d[1]*w[2]-d[2]*w[1],hy=d[2]*w[0]-d[0]*w[2],hz=d[0]*w[1]-d[1]*w[0],e=u[0]*hx+u[1]*hy+u[2]*hz;if(Math.abs(e)<1e-9)continue;
+   const q0=o[0]-a[0],q1=o[1]-a[1],q2=o[2]-a[2],p=(q0*hx+q1*hy+q2*hz)/e;if(p<0||p>1)continue;
+   const g0=q1*u[2]-q2*u[1],g1=q2*u[0]-q0*u[2],g2=q0*u[1]-q1*u[0],r=(d[0]*g0+d[1]*g1+d[2]*g2)/e;if(r<0||p+r>1)continue;
+   const t=(w[0]*g0+w[1]*g1+w[2]*g2)/e;if(t>.25&&t<best)best=t;
+  }
+  if(best<limit)thick[i]=best;
+ }
+ const out=new Array(n).fill(radius),seen=new Uint8Array(n);let changed=false;
+ for(let seed=0;seed<n;seed++){
+  if(seen[seed]||thick[seed]===Infinity)continue;
+  const list=[seed];seen[seed]=1;for(let q=0;q<list.length;q++)for(const k of near[list[q]])if(!seen[k]&&thick[k]<Infinity){seen[k]=1;list.push(k)}
+  if(list.length<12)continue;
+  // Length by the farthest pair, girth by area: a fin is wide, a tube is not.
+  const far=p=>list.reduce((b,k)=>len(sub(s.v[k],p))>len(sub(s.v[b],p))?k:b,list[0]),a=s.v[far(s.v[seed])],b=s.v[far(a)],long=len(sub(a,b)),on=new Set(list);
+  // Within a limb, only a limb that is thin all along counts.
+  if(s.limb&&list.length<.55*n)continue;
+  const mean=list.reduce((x,k)=>x+thick[k],0)/list.length,area=s.f.reduce((x,t,i)=>x+(t.every(k=>on.has(k))?triangleArea(s,i):0),0);
+  if(long<(s.limb?4*mean:Math.max(25,7*mean))||area/long>4.2*mean)continue;
+  for(const k of list)out[k]=Math.min(radius,.22*thick[k]);changed=true;
+ }
+ return changed?Array.from(diffuse(s,out,2,near)):radius;
+}
+// Places where a flat outline runs over itself. Such a piece cannot be cut out.
+function outlineKnots(u,v,loop){
+ const n=loop.length;let count=0;
+ for(let i=0;i<n;i++){
+  const a=loop[i],b=loop[(i+1)%n],ax=u[a],ay=v[a],bx=u[b],by=v[b],x0=Math.min(ax,bx),x1=Math.max(ax,bx),y0=Math.min(ay,by),y1=Math.max(ay,by);
+  for(let j=i+2;j<n;j++){
+   if(!i&&j===n-1)continue;
+   const c=loop[j],d=loop[(j+1)%n],cx=u[c],cy=v[c],dx=u[d],dy=v[d];
+   if(cx<x0&&dx<x0||cx>x1&&dx>x1||cy<y0&&dy<y0||cy>y1&&dy>y1)continue;
+   if(((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))*((bx-ax)*(dy-ay)-(by-ay)*(dx-ax))<0&&((dx-cx)*(ay-cy)-(dy-cy)*(ax-cx))*((dx-cx)*(by-cy)-(dy-cy)*(bx-cx))<0)count++;
+  }
+ }
+ return count;
+}
+// Ties that hold an outline to the bends it has on the surface itself: a short
+// stretch of edge is unrolled on its own, and its ends are kept that far apart.
+function edgeTies(s,loop,weight){
+ const n=loop.length,at=new Map(loop.map((k,i)=>[k,i])),angle=new Float64Array(n),links=[];
+ for(const t of s.f)for(let j=0;j<3;j++){
+  const i=at.get(t[j]);if(i==null)continue;
+  const a=sub(s.v[t[(j+1)%3]],s.v[t[j]]),b=sub(s.v[t[(j+2)%3]],s.v[t[j]]);
+  angle[i]+=Math.acos(Math.max(-1,Math.min(1,dot(a,b)/((len(a)*len(b))||1))));
+ }
+ for(const span of [2,4,8])if(n>3*span)for(let i=0;i<n;i++){
+  let x=0,y=0,turn=0;
+  for(let j=0;j<span;j++){
+   const l=len(sub(s.v[loop[(i+j)%n]],s.v[loop[(i+j+1)%n]]));
+   x+=l*Math.cos(turn);y+=l*Math.sin(turn);turn+=Math.PI-angle[(i+j+1)%n];
+  }
+  links.push([loop[i],loop[(i+span)%n],Math.hypot(x,y),weight]);
+ }
+ return links;
+}
+// A knotted outline is laid out again with ties, as gently as untangles it.
+function untangle(piece,flat,fold){
+ let best=flat,count=outlineKnots(flat.u,flat.v,flat.loop);
+ for(const weight of [1,3,9,27]){
+  if(!count)break;
+  const next=flattenPanel(piece,{rounds:60,fold,links:edgeTies(piece,flat.loop,weight)});if(!next)continue;
+  const knots=outlineKnots(next.u,next.v,next.loop);
+  if(knots<count){best=next;count=knots}
+ }
+ return best;
 }
 function insideLoop(x,y,loop){
  let odd=false;
