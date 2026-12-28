@@ -1,1 +1,40 @@
-# selvedge-claude
+# Selvedge Studio
+Open dist/index.html in a browser. No dependencies or server. Run node check.cjs for calibration checks.
+The included prism has two equilateral 60 mm ends and three 100 × 60 mm sides. SVG coordinates are mm. Use poster tiling in a vector editor or print service for oversized sheets. Measure the 25 mm square.
+OBJ faces must be convex, consistently wound. Exact duplicate positions are welded. The importer fan-triangulates faces. The greedy unfolder joins adjacent triangles below the bend limit while retaining convex outlines. Existing cuts can be locked, and releasing a lock restores automatic decisions. Results are faceted development nets; the preview estimates stretch while the exported stitch lines retain their drafted sizes. Edge numbers pair the stitch lines. Choose an opening for turning and stuffing. Separate closed components are summed and open surfaces receive visual deformation only.
+Licensed under Apache License 2.0.
+
+Import static triangle geometry from glTF 2.0, GLB, and binary or ASCII STL. For external glTF buffers, select the companion files together. Scene transforms are applied. Base-color maps and factors are previewed on 3D and selected flat pieces. Select sidecar images together with the model. Animation is unsupported. Rigged meshes open in their default scene pose. Bake morph targets and decompress geometry before importing. GLB and glTF support up to 6,000 triangles. Seams are hidden initially above 1,500 triangles and visible in Seams mode. Shared non-manifold edges are separated into sheets where possible. Set the target longest axis in mm for any input.
+Set fabric width and length in mm. The SVG page uses those exact dimensions. A row layout preserves panel orientation, with 7 mm clearances and space for the scale check. A fit warning applies to the current arrangement, not every possible nesting.
+Run node import-check.cjs for additional format checks.
+
+The canvas depth buffer resolves visible surface and seam picking per pixel. Enable mesh joins to edit internal triangulation. The optional stuffing preview subdivides a closed, consistently wound shell and applies outward displacement with iterative directional edge constraints. The loading slider is dimensionless. There is no measured force law, bias shear, fiber friction or self-contact. Packed mass is preview volume in litres times the user's calibrated g/L. The 25 g/L default is illustrative. A 90° cut rotation changes both exported orientation and the directional stretch calculation. SVG down arrows indicate fabric length. Test with node preview-check.cjs.
+
+Drag the model to orbit. Tap a face or SVG piece to select it and lock a cut angle. Optimize compares several row orders and 0°/90° rotations while respecting locks. Use explicit locks for directional nap. The model and selected flat piece display base-color textures (up to 12 images at 1024 px). SVGs remain vector cutting patterns. Run node mobile-check.cjs and node parts-check.cjs for interaction, texture sampling and multipart checks.
+
+Select a face to paint it or restore its material. Grain mode rotates the tapped panel by 90°. The arrow is the direction of increasing fabric length, even on the subdivided shell. In Seams mode tap a dashed join to cut, a solid seam to force a join, or a colored override to release it. The percentage varies the automatic bend threshold from 1 to 175 degrees. Only convex nets are accepted. Edits are session-local. New panels after seam edits may need fresh color and angle assignments.
+
+Mirror edits uses reflected vertex positions across a centered X, Y or Z plane. Auto selects the most matched panel outlines. Mirrored grain compensates for differences in local pattern coordinates. Seam mirroring requires matching mesh edges. Assembly explodes edge-connected parts, falling back to separate pattern panels on a connected model. The suggested order ranks smaller surface areas first. Inspect attachment locations, openings and sewing access before cutting.
+
+## Sewing plan workflow
+
+Imports over 250 triangles start in Sewing plan. It drafts a connected set of cloth pieces instead of separate solids:
+
+1. The base-color texture is sampled on the surface. Large color areas become separate fabrics with a seam on the color line, even where that line crosses triangles. Small markings stay on one piece as appliqué or embroidery. A plain gray mask is reported as an unknown color.
+2. If the model is symmetric, one half is drafted. Center pieces are cut on a fold and the rest are mirrored pairs. Otherwise both sides are drafted separately.
+3. Limbs that narrow at the base are closed and stuffed separately, then ladder stitched over a marked outline. A neck becomes a sewn seam. No skeleton is needed.
+4. Front and back seams, darts and soles are added where they save more stretch than they cost in sewing. Tune this with Shaping under Planning options.
+5. Both sides of every seam are drafted to one length. The Seam length check lists them at the finished size.
+
+The Fit view shows how far the cloth must stretch or ease: about 15% at amber, 30% or more at red. Nothing is simulated beyond that. Fabric thickness, stuffing pressure and measured stretch are not included, and the plan needs a scrap test. Part names are guesses from position. The SVG has a section per fabric with notches, seam numbers, nap arrows, placement outlines and a turning gap, plus appliqué and felt templates. Files opened without a server plan on the page itself, which pauses while it works.
+
+Files: surface.js (mesh cuts and caps), flatten.js (flattening), plan.js (symmetry, limbs, panels), pieces.js (stitch lines and marks), sewing.js (the whole plan), sheet.js (SVG), planner.js (screen), planner-worker.js. Run node sewing-check.cjs for an invented creature in six variants; it uses several processor cores for about a minute. Add a case name to run one.
+
+## Geometry workflow
+
+Choose Geometry for separate stuffed shapes without shared seams. All four formats accept up to 6,000 triangles. Larger files need external simplification first. Geometry retains the mesh for picking and groups faces into regions using shared edges, concave bends and local thickness changes. Neither a skeleton nor texture data enters segmentation. Small detached details are assigned to the nearest large part. The region target is approximate, especially for disconnected models.
+
+Choose a target and Rebuild regions. Select on the model or sheet. Split takes two seed points in one region, one on each desired part. Merge adds the next tapped region to the selection. Brush transfers nearby faces. Undo reverses region edits. Rebuilding resets template choices. Explode to inspect the boundaries.
+
+Each region drafts an independent closed component for attachment by hand. Four or six identical gores approximate a round form from 21 cross sections along its principal axis. Two matching pieces trace a smoothed convex outline for flatter shapes. Bent, hollow and asymmetric parts may lose detail. Split complex shapes before drafting. The outer ink border indicates allowance for hand cutting, not a cutter toolpath. Check the 25 mm square and sew a scrap sample first. No attachment holes or automatic decoration. Facets retains the previous stretch, stuffing and edge tools separately. Geometry drafts are not simulated.
+Run node organic-check.cjs for the worker and unrigged waist fixture.
