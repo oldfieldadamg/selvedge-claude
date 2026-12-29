@@ -158,13 +158,22 @@ function colorRegions(s,colors,palette,total){
  });
  return {fabric,details,group};
 }
-// Replace a jagged label border with a smooth curve crossing the triangles.
-function smoothBorders(s,labels,carry,rounds=9){
+// Replace a jagged label border with a smooth curve crossing the triangles. The
+// smoothing reaches equally far whatever the triangle size, or a border drawn on
+// fine triangles would keep every bump of the picture.
+function borderRounds(s,labels,l,reach){
+ const edge=[];for(const [k,list] of edgeFaces(s))if(list.length===2&&(labels[list[0]]===l)!==(labels[list[1]]===l))edge.push(len(sub(s.v[Math.floor(k/EDGE)],s.v[k%EDGE])));
+ if(!edge.length)return 9;
+ // A small patch is smoothed less, so that it keeps its size.
+ const size=Math.min(...facePatches(s,labels,i=>labels[i]===l).groups.map(g=>Math.sqrt(areaOf(s,g)/Math.PI)).filter(r=>r>2)),mid=edge.sort((a,b)=>a-b)[edge.length>>1],far=Math.min(reach,.22*size);
+ return Math.max(9,Math.min(60,Math.round(far*far/(.3*mid*mid))));
+}
+function smoothBorders(s,labels,carry,reach=0){
  const kinds=[...new Set(labels)].map(l=>({l,a:labels.reduce((sum,x,i)=>x===l?sum+triangleArea(s,i):sum,0)})).sort((a,b)=>b.a-a.a).slice(1);
  for(const {l} of kinds){
   const share=new Float64Array(s.v.length),total=new Float64Array(s.v.length);
   s.f.forEach((t,i)=>{const a=triangleArea(s,i);for(const k of t){total[k]+=a;if(labels[i]===l)share[k]+=a}});
-  const field=diffuse(s,share.map((x,i)=>x/(total[i]||1)),rounds);
+  const field=diffuse(s,share.map((x,i)=>x/(total[i]||1)),reach?borderRounds(s,labels,l,reach):9);
   const before=labels.slice(),{origin,side}=cutSurface(s,k=>field[k]-.5);
   for(const list of carry)list.splice(0,list.length,...origin.map(i=>list[i]));
   const rest=before.map(x=>x!==l?x:-9);
@@ -865,21 +874,24 @@ function panelPart(s,mirrored,tolerance,isDetail,isMark=()=>true){
  isDetail=compact(isDetail);isMark=compact(isMark);
  const zone=s.zone||s.f.map(()=>0);
  s.zone=zone;
- smoothBorders(s,s.label,[zone,s.ink]);
+ smoothBorders(s,s.label,[zone,s.ink],2.7);
  const names=new Map(),labels=s.f.map((_,i)=>{
   const k=s.label[i]+'/'+zone[i];
   if(!names.has(k))names.set(k,names.size);
   return names.get(k);
  });
  // Slivers left between a color line and a neck line join their neighbour.
- const {groups,near,patch}=facePatches(s,labels),total=s.f.reduce((a,_,i)=>a+triangleArea(s,i),0);
+ const {groups,near,patch,edges}=facePatches(s,labels),total=s.f.reduce((a,_,i)=>a+triangleArea(s,i),0),rim=new Float64Array(groups.length);
+ for(const [k,l] of edges)if(l.length===2&&patch[l[0]]!==patch[l[1]]){const d=len(sub(s.v[Math.floor(k/EDGE)],s.v[k%EDGE]));rim[patch[l[0]]]+=d;rim[patch[l[1]]]+=d}
  for(const g of groups){
   const area=g.reduce((a,i)=>a+triangleArea(s,i),0);
   if(area>.03*total)continue;
   const same=new Map();
   for(const i of g)for(const j of near[i])if(patch[j]!==patch[g[0]])same.set(labels[j],(same.get(labels[j])||0)+(s.label[j]===s.label[g[0]]?100:1));
   const to=[...same].sort((a,b)=>b[1]-a[1])[0];
-  if(to&&(area<.008*total||to[1]>=100))for(const i of g){labels[i]=to[0];s.label[i]=s.label[near[i].find(j=>labels[j]===to[0])??i]}
+  // A strip a few millimetres wide, such as a belt, cannot be set in with seams.
+  const strip=2*area/(rim[patch[g[0]]]||Infinity)<2.8;
+  if(to&&(area<.008*total||to[1]>=100||strip))for(const i of g){labels[i]=to[0];s.label[i]=s.label[near[i].find(j=>labels[j]===to[0])??i]}
  }
  const context={mirrored,up:[0,0,1],smallest:s.limb?Math.max(700,.03*total):.03*total,
   detail:i=>s.ink[i]>=0&&isDetail(s.ink[i]),mark:i=>s.ink[i]>=0&&isMark(s.ink[i]),

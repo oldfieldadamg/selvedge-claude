@@ -1,13 +1,14 @@
 // Whole sewing plan: a model goes in; parts, pieces, shared seams, marks and a
 // sewing order come out. Lengths are relative (longest axis = 100) until a
 // finished size is chosen, so resizing never repeats the analysis.
+const COLOR_NAMES={white:'#fbfbfa',cream:'#f7ecd2',beige:'#ddc7a3',tan:'#d9a35c',caramel:'#c07f3a',brown:'#8a5527','dark brown':'#48291d',black:'#161417','dark gray':'#4a4a4c',gray:'#8b8b8d','light gray':'#cfcfd0',red:'#c8191d','dark red':'#7c1418',pink:'#f2a3b3','hot pink':'#e0407f',peach:'#fad0b0',coral:'#ec8a6b',orange:'#ee8a1c',yellow:'#fbdc3d',mustard:'#c79a22',olive:'#77732b',lime:'#cddb68','bright green':'#86b91c',green:'#43771d','dark green':'#24441a',mint:'#a9dcbd',teal:'#23817f','light blue':'#90c4e6',blue:'#2c6cae','gray blue':'#637c92',navy:'#1c2a50',purple:'#7a4aa6',lilac:'#c4aee0'};
+const namedLabs=[];
+// The everyday color word that looks closest. Lightness counts a little less.
 function colorName(rgb){
- const [r,g,b]=rgb.map(x=>x/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),l=(hi+lo)/2,c=hi-lo,s=c/(1-Math.abs(2*l-1)||1);
- if(l<.14)return 'black';
- if(c<.09||s<.12)return l>.86?'white':l>.6?'light gray':l>.3?'gray':'dark gray';
- const h=60*(hi===r?((g-b)/c+6)%6:hi===g?(b-r)/c+2:(r-g)/c+4);
- const base=h<14||h>=345?(l>.68?'pink':'red'):h<46?(l<.42||(s<.5&&l<.62)?'brown':l>.7&&s<.75?'peach':'orange'):h<68?(l>.75?'pale yellow':l<.35?'olive':'yellow'):h<165?'green':h<195?'teal':h<255?'blue':h<290?'purple':'pink';
- return l<.25&&!base.startsWith('b')?'dark '+base:base;
+ if(!namedLabs.length)for(const [n,h] of Object.entries(COLOR_NAMES))namedLabs.push([n,labColor(h.match(/[\da-f]{2}/g).map(x=>parseInt(x,16)))]);
+ const a=labColor(rgb);let best='gray',gap=Infinity;
+ for(const [n,b] of namedLabs){const d=Math.hypot(.8*(a[0]-b[0]),a[1]-b[1],a[2]-b[2]);if(d<gap){gap=d;best=n}}
+ return best;
 }
 const shadeGap=(a,b)=>Math.hypot(.5*(a[0]-b[0]),a[1]-b[1],a[2]-b[2]);
 const areaOf=(s,faces)=>faces.reduce((a,i)=>a+triangleArea(s,i),0);
@@ -81,8 +82,9 @@ function collectParts(model,plan,options,report){
   const xs=c.s.v.map(p=>p[0]),low=Math.min(...xs),high=Math.max(...xs),middle=mirrored&&low<-.1*(high-low)&&high>.1*(high-low)&&Math.abs(low+high)<.25*(high-low);
   if(mirrored&&!middle&&low+high<0)continue;
   if(c.role==='trim'){trims.push({s:c.s,middle});continue}
+  const whole={v:c.s.v.slice(),f:c.s.f.map(t=>t.slice())};
   let s=c.s;const plate=plateFaces(s),rim=boundaryEdges(s).map(e=>e.map(k=>s.v[k]));
-  const across=plate&&middle&&Math.abs(plate.axis[0])>.9,part={role:'shell',mirrored:middle,pair:mirrored&&!middle};
+  const across=plate&&middle&&Math.abs(plate.axis[0])>.9,part={role:'shell',mirrored:middle,pair:mirrored&&!middle,whole};
   if(plate){
    s=subSurface(s,plate.faces);
    Object.assign(part,{flat:true,rim,thick:plate.thick,axis:plate.axis,mirrored:across,copies:across?1:2});
@@ -96,30 +98,38 @@ function collectParts(model,plan,options,report){
  }
  return {parts,trims};
 }
-function nameParts(plan,front){
+// Names are guesses from position, so only those with some evidence are used. A
+// head counts as one when a face or a pair of ears was found on it.
+function nameParts(plan,front,face=false){
  const count=new Map(),used=n=>{count.set(n,(count.get(n)||0)+1);return count.get(n)>1?n+' '+count.get(n):n};
- const body=plan.parts[0].surface,middle=average(body.v);
+ const body=plan.parts[0].surface,middle=average(body.v),up=body.v.map(p=>p[2]),tall=Math.max(...up)-Math.min(...up),ground=Math.min(...plan.parts.flatMap(p=>p.surface.v.map(q=>q[2]))),legs=[];
  for(const p of plan.parts){
   const c=average(p.surface.v),side=!p.mirrored&&(!p.flat||p.pair);
   if(p.role==='body'){p.name='Body';continue}
   const behind=(c[1]-middle[1])*front<0;
-  if(p.mirrored||(p.flat&&!p.pair)){p.name=behind?(count.has('Tail')?used('Tail end'):used('Tail')):used('Front part');continue}
+  if(p.role!=='shell'||p.flat)if(p.mirrored||(p.flat&&!p.pair)){p.name=behind?(count.has('Tail')?used('Tail end'):used('Tail')):used('Front part');continue}
+  if(p.role!=='limb'){p.name=used('Add-on');continue}
   if(!side){p.name=used('Part');continue}
   const edge=average(boundaryEdges(p.surface).flat().map(k=>p.surface.v[k]).concat(p.surface.limb?[]:p.surface.v));
-  p.name=used(p.role!=='limb'?'Add-on':plan.parts[0].neck&&headed(body,body.f.map((_,i)=>i).filter(i=>body.tag[i]===p.socket))?'Ear':edge[2]<middle[2]-.2*(Math.max(...body.v.map(q=>q[2]))-Math.min(...body.v.map(q=>q[2])))?'Leg':'Arm');
+  const high=plan.parts[0].neck&&headed(body,body.f.map((_,i)=>i).filter(i=>body.tag[i]===p.socket));
+  // Whatever hangs down to the ground is a leg, however high it is attached.
+  const low=Math.min(...p.surface.v.map(q=>q[2])),stands=low<ground+.06*tall&&edge[2]-low>.2*tall&&average(p.surface.v)[2]<edge[2];
+  p.name=used(stands||!high&&edge[2]<middle[2]-.2*tall?'Leg':high?(face?'Ear':'Side part'):'Arm');
+  if(p.name.startsWith('Leg')&&p.pair)legs.push({p,y:c[1]*front});
  }
+ if(legs.length===2){legs.sort((a,b)=>b.y-a.y);legs[0].p.name='Front leg';legs[1].p.name='Back leg'}
 }
 const headed=(s,faces)=>!!s.zone&&faces.length>0&&areaOf(s,faces.filter(i=>s.zone[i]))>.5*areaOf(s,faces);
-function namePiece(part,faces,front){
+function namePiece(part,faces,front,face){
  const s=part.surface,n=[0,0,0];let area=0;
  for(const i of faces){const [a,b,c]=s.f[i].map(k=>s.v[k]),x=cross(sub(b,a),sub(c,a));area+=len(x);for(let k=0;k<3;k++)n[k]+=x[k]}
- const base=part.role==='body'?(part.neck?(headed(s,faces)?'Head':'Body'):'Body'):part.name;
- if(part.flat)return base+' side';
- const center=part.mirrored&&faces.some(i=>s.f[i].some(k=>s.v[k][0]===0));
- if(center)n[0]=0;
- const m=n.map(x=>Math.abs(x)/area),k=m.indexOf(Math.max(...m));
- if(m[k]<.1)return base+' wrap';
- return base+' '+(k===0?(n[0]>0===true?'side':'inside'):k===1?(n[1]*front>0?'front':'back'):n[2]>0?'top':part.role==='limb'&&/Leg/.test(part.name)?'sole':'underside');
+ const base=part.role==='body'&&part.neck&&face&&headed(s,faces)?'Head':part.name;
+ if(part.flat)return base;
+ if(part.mirrored&&faces.some(i=>s.f[i].some(k=>s.v[k][0]===0)))n[0]=0;
+ const m=n.map(x=>Math.abs(x)/area),k=m.indexOf(Math.max(...m)),limb=part.role==='limb';
+ // A piece that wraps around faces no particular way.
+ if(m[k]<.45||k===1&&/^(Front|Back) /.test(base))return base;
+ return base+' '+(k===0?(!limb?'side':n[0]*Math.sign(average(s.v)[0]||1)>0?'outer':'inner'):k===1?(n[1]*front>0?'front':'back'):n[2]>0?'top':'underside');
 }
 
 // ---- Pieces and seams -----------------------------------------------------
@@ -166,7 +176,7 @@ function draftPart(plan,index,front){
    side.length+=r.length;side.solid+=r.solid;seam.solid=side.solid;r.seam=seam;
   }
   plan.pieces.push({id,part:index,panel:d.label,faces:d.faces,fabric:s.label[d.faces.find(i=>s.tag[i]<=0)??d.faces[0]],fold:!!fold,runs,nap,marks,sockets,assessed,
-   name:namePiece(part,d.faces,front),width:assessed.width,peak:flat.p95,rms:flat.rms,area:areaOf(s,d.faces),
+   name:part.name,width:assessed.width,peak:flat.p95,rms:flat.rms,area:areaOf(s,d.faces),
    zone:headed(s,d.faces)?1:0,copies:(fold?1:part.mirrored||part.pair?2:1)*(part.copies||1),both:!fold||part.copies>1});
  }
 }
@@ -283,18 +293,53 @@ function placeTrims(plan,trims){
  }
  plan.trims=groups.map((g,i)=>({id:i,color:hexColor(g.rgb),word:colorName(g.rgb),count:g.count,shape:g.shape,part:g.part,pieces:[...g.pieces]}));
 }
+// An attached solid is sewn on over its real outline: the cloth hidden under it.
+// One that only touches gets a cross in the middle of the place it touches.
 function placeShells(plan){
  plan.parts.forEach((part,i)=>{
+  if(part.role==='limb'){
+   // The outline of a thin tail can be too small to draw.
+   if(plan.pieces.some(q=>q.sockets.some(k=>k.part===i))){part.outlined=true;return}
+   const rim=boundaryEdges(part.surface).flat().map(k=>part.surface.v[k]),spot=rim.length&&nearestSpot(plan,[average(rim)],i);
+   if(spot)(spot.piece.spots||=[]).push({p:spot.p,attach:i});
+   return;
+  }
   if(part.role!=='shell')return;
-  const open=part.open?.size?[...part.open].flatMap(k=>[part.surface.v[Math.floor(k/EDGE)],part.surface.v[k%EDGE]]):part.surface.v;
-  const spot=nearestSpot(plan,part.open?.size?[average(open)]:open,i);
+  if(!part.flat){
+   let best=null;
+   plan.parts.forEach((other,j)=>{
+    if(j===i)return;
+    const hit=coveredFaces(other.surface,[part.whole]);let area=0;hit.forEach((x,k)=>{if(x)area+=triangleArea(other.surface,k)});
+    if(area>6&&(!best||area>best.area))best={j,hit,area};
+   });
+   if(best){
+    let most=0;
+    for(const q of plan.pieces){
+     if(q.part!==best.j)continue;
+     const area=areaOf(plan.parts[best.j].surface,q.faces.filter(k=>best.hit[k]));if(area<1.5)continue;
+     const grid=sampleFlat(q.assessed,q.faces.map(()=>true),.7),loops=outlineCells(grid,grid.face.map(k=>k>=0&&best.hit[q.faces[k]]?1:0),2,2);
+     if(!loops.length)continue;
+     q.sockets.push({part:i,loops});if(area>most){most=area;part.host=best.j;part.hostPiece=q.id}
+    }
+    if(part.hostPiece!=null){part.outlined=true;return}
+   }
+  }
+  const from=part.open?.size?[...part.open].flatMap(k=>[part.surface.v[Math.floor(k/EDGE)],part.surface.v[k%EDGE]]):part.surface.v;
+  const spot=nearestSpot(plan,part.open?.size?[average(from)]:touching(plan,from,i),i);
   if(spot){(spot.piece.spots||=[]).push({p:spot.p,attach:i});part.host=spot.piece.part;part.hostPiece=spot.piece.id}
  });
 }
+// Middle of the points of a solid that lie closest to the rest of the figure.
+function touching(plan,points,skip){
+ const others=plan.parts.filter((_,i)=>i!==skip).flatMap(p=>p.surface.v),gap=points.map(p=>{let g=Infinity;for(const r of others){const d=(p[0]-r[0])**2+(p[1]-r[1])**2+(p[2]-r[2])**2;if(d<g)g=d}return Math.sqrt(g)}),least=Math.min(...gap);
+ return [average(points.filter((_,i)=>gap[i]<least+1.2))];
+}
 
 // ---- Order of work --------------------------------------------------------
+// Steps are data: which pieces, which seams, and where to stop. The wording is
+// added on the page, where the finished size and the fabric colors are known.
 function orderWork(plan,front){
- const letter=i=>plan.pieces[i].letter,steps=[];let number=0;
+ const steps=[];let number=0;
  const groupsOf=index=>{
   const map=new Map();
   for(const seam of plan.seams){
@@ -305,49 +350,45 @@ function orderWork(plan,front){
   }
   return [...map.values()];
  };
- const listing=seams=>{const ids=seams.map(s=>s.id);return (ids.length>1?'seams ':'seam ')+ids.join(', ')};
- const describe=g=>{
-  const p=plan.pieces[g.a];
-  if(g.a!==g.b)return 'Sew '+letter(g.a)+' to '+letter(g.b)+' along '+listing(g.seams)+'.';
-  return p.fold&&!plan.parts[p.part].flat?'Close '+listing(g.seams)+' on the center line of '+letter(g.a)+'.':'Sew the two '+letter(g.a)+' pieces together, right sides facing, along '+listing(g.seams)+'.';
+ // Where a seam could stay open for turning and stuffing.
+ const opening=(seam,part)=>{
+  const run=plan.pieces[seam.sides[0].piece].runs.filter(r=>r.seam===seam).sort((a,b)=>b.length-a.length)[0],ends=[run.from,run.to].map(k=>part.surface.v[k][0]===0);
+  // A seam crossing the center line opens on both sides of it.
+  const central=part.mirrored&&ends[0]!==ends[1]&&seam.sides.every(x=>plan.pieces[x.piece].fold);
+  return {seam,name:seamName(run),central,at:central?(ends[0]?run.from:run.to):null,length:run.length*(central?2:1)};
  };
- const darts=index=>plan.pieces.filter(p=>p.part===index&&p.runs.some(r=>r.type==='dart')).map(p=>p.letter);
  steps.push({title:'Cut and mark',text:'Trace every piece on the wrong side of its fabric with the nap arrow running the same way. Copy the notches, seam numbers and placement outlines.'});
- if(plan.details.some(d=>d.used)||plan.trims.length)steps.push({title:'Add the details while pieces are flat',text:'Embroider or appliqué the marked details before any seam is sewn.',details:true});
- const order=plan.parts.map((_,i)=>i).filter(i=>i),build=index=>{
-  const part=plan.parts[index],groups=groupsOf(index),d=darts(index),lines=[];
-  if(d.length)lines.push('Close the darts in '+d.join(', ')+'.');
+ if(plan.details.some(d=>d.used)||plan.trims.length)steps.push({title:'Add the details while pieces are flat',details:true});
+ const build=index=>{
+  const part=plan.parts[index],groups=groupsOf(index),work=[],darts=plan.pieces.filter(p=>p.part===index&&p.runs.some(r=>r.type==='dart')).map(p=>p.id);
+  if(darts.length)work.push({do:'darts',pieces:darts});
   // Colors within one half are joined first, then the halves.
   groups.sort((a,b)=>(a.a===a.b)-(b.a===b.b)||a.cross-b.cross||a.length-b.length);
+  let best=null;
   if(part.role==='body'){
    // Stuffing goes in where the closing stitches show least: the back.
-   let best=null;const ys=part.surface.v.map(p=>p[1]),low=Math.min(...ys),deep=(Math.max(...ys)-low)/2;
-   for(const g of groups)for(const seam of g.seams){
-    const run=plan.pieces[seam.sides[0].piece].runs.filter(r=>r.seam===seam).sort((a,b)=>b.length-a.length)[0],ends=[run.from,run.to].map(k=>part.surface.v[k][0]===0);
-    // A seam crossing the center line opens on both sides of it.
-    const central=part.mirrored&&ends[0]!==ends[1]&&seam.sides.every(x=>plan.pieces[x.piece].fold),length=run.length*(central?2:1),back=-(seam.center[1]-low-deep)*front/deep;
-    const score=Math.min(length,36)*(1+Math.max(-.8,Math.min(1,1.3*back)));
-    if(length>12&&(!best||score>best.score))best={score,seam,g,name:seamName(run),central,at:central?(ends[0]?run.from:run.to):null};
+   const ys=part.surface.v.map(p=>p[1]),low=Math.min(...ys),deep=(Math.max(...ys)-low)/2;
+   for(const least of [12,0]){
+    if(!best)for(const g of groups)for(const seam of g.seams){
+     const o=opening(seam,part),back=-(seam.center[1]-low-deep)*front/deep,score=Math.min(o.length,36)*(1+Math.max(-.8,Math.min(1,1.3*back)));
+     if(o.length>least&&(!best||score>best.score))best={...o,score,g};
+    }
    }
-   if(best){best.seam.gap=best;part.gap=best.seam}
    groups.sort((a,b)=>(a===best?.g)-(b===best?.g)||a.cross-b.cross||b.length-a.length);
+  }else if(part.role==='shell'&&!part.flat&&groups.length){
+   // A closed shape is turned through its last seam.
+   const g=groups[groups.length-1];best={...g.seams.map(x=>opening(x,part)).sort((a,b)=>b.length-a.length)[0],g};
   }
+  if(best)best.seam.gap=best;
   for(const g of groups)g.seams.sort((x,y)=>y.solid-x.solid).forEach(seam=>{seam.id=++number});
-  for(const g of groups)lines.push(describe(g));
-  return lines;
+  for(const g of groups){const p=plan.pieces[g.a];work.push({do:g.a!==g.b?'sew':p.fold&&!part.flat?'close':'pair',a:g.a,b:g.b,seams:g.seams.map(x=>x.id),open:g===best?.g?best.seam.id:null})}
+  work.push({do:'turn',how:best?(part.role==='body'?'firm':'light'):part.flat?'baseLight':'base'});
+  return work;
  };
- for(const i of order){
-  const part=plan.parts[i],lines=build(i),many=part.pair?' (make 2, mirrored)':'';
-  const closed=part.role==='shell'&&!part.flat;
-  lines.push(closed?'Leave a gap in the last seam, turn, stuff lightly and close it.':'Leave the base open. Turn right side out'+(part.flat?' and stuff lightly.':' and stuff.'));
-  steps.push({title:part.name+many,part:i,lines});
- }
- const lines=build(0);
- if(plan.parts[0].gap)lines.push('Leave the marked gap in seam '+plan.parts[0].gap.id+' open for turning and stuffing.');
- lines.push('Turn right side out, stuff firmly and ladder stitch the gap closed.');
- steps.push({title:plan.parts[0].neck?'Head and body':'Body',part:0,lines});
- const attach=plan.parts.filter(p=>p.role!=='body');
- if(attach.length)steps.push({title:'Attach',lines:attach.map(p=>p.role==='limb'?'Fold in the open edge of '+(p.pair?'each ':'the ')+p.name.toLowerCase()+' and ladder stitch it over its outline on the body.':'Ladder stitch the '+p.name.toLowerCase()+' to '+(p.hostPiece!=null?'piece '+letter(p.hostPiece)+' at its cross mark.':'the body.'))});
+ plan.parts.forEach((part,i)=>{if(i)steps.push({title:part.name,pair:!!part.pair,part:i,work:build(i)})});
+ steps.push({title:plan.pieces.some(p=>/^Head/.test(p.name))?'Head and body':'Body',part:0,work:build(0)});
+ const attach=plan.parts.map((p,i)=>({part:i,host:p.hostPiece??null,outlined:!!p.outlined})).filter(a=>a.part);
+ if(attach.length)steps.push({title:'Attach',attach});
  plan.steps=steps;
 }
 // Both sides of the model, for the picture.
@@ -404,10 +445,7 @@ function buildPlan(model,options={},report=()=>{}){
  // Letters follow the body first, then the limbs, largest first.
  plan.pieces.sort((a,b)=>a.part-b.part||b.area-a.area);
  const moved=new Map(plan.pieces.map((p,i)=>[p.id,i]));
- const names=new Map();
- plan.pieces.forEach((p,i)=>{p.id=i;p.letter=letters(i);names.set(p.name,(names.get(p.name)||0)+1)});
- const seen=new Map();
- for(const p of plan.pieces)if(names.get(p.name)>1){seen.set(p.name,(seen.get(p.name)||0)+1);p.name+=' '+seen.get(p.name)}
+ plan.pieces.forEach((p,i)=>{p.id=i;p.letter=letters(i)});
  for(const s of plan.seams)for(const x of s.sides)x.piece=moved.get(x.piece);
  for(const p of plan.pieces)for(const k of p.sockets)k.part=parts.findIndex(q=>q.socket===k.tag);
  placeTrims(plan,trims);placeShells(plan);
@@ -416,10 +454,27 @@ function buildPlan(model,options={},report=()=>{}){
   d.used=true;(d.pieces||=[]).push(p.id);d.count=Math.max(d.count||0,spans?1:p.fold?2:p.copies);
  }
  measureDetails(plan);nameDetails(plan);
+ const face=plan.details.some(d=>d.used&&d.kind==='eye'&&d.pieces.some(i=>plan.pieces[i].part===0&&plan.pieces[i].zone===1))||parts.some(q=>q.role==='limb'&&q.pair&&q.name.startsWith('Side part')),names=new Map(),seen=new Map();
+ nameParts(plan,front,face);
+ for(const p of plan.pieces){p.name=namePiece(parts[p.part],p.faces,front,face);names.set(p.name,(names.get(p.name)||0)+1)}
+ for(const p of plan.pieces)if(names.get(p.name)>1){seen.set(p.name,(seen.get(p.name)||0)+1);p.name+=' '+seen.get(p.name)}
  orderWork(plan,front);
  for(const p of plan.pieces)for(const r of p.runs)if(r.type==='seam')addNotches(r);
  for(const p of plan.pieces){p.shape=drawPiece(p);p.shape.clear=clearCircle(p.shape.outline);p.shape.label=clearCircle(p.shape.outline,p.shape.marks.flatMap(m=>m.loops));if(p.shape.label.r<.55*p.shape.clear.r)p.shape.label=p.shape.clear;p.key='p'+(++plannedPieces)}
+ checkOutlines(plan);
  return publishPlan(plan);
+}
+// Where a part sits on the very edge of a piece its outline can land beside the
+// cloth. A cross at the nearest place on the cloth is then the better mark.
+function checkOutlines(plan){
+ const ends=plan.steps.find(s=>s.attach)?.attach||[];
+ for(const {shape} of plan.pieces)shape.sockets=shape.sockets.filter(k=>{
+  const points=k.loops.flat();if(points.filter(p=>insideLoop(p[0],p[1],shape.outline)).length>=.5*points.length)return true;
+  const c=average(points),near=shape.outline.reduce((a,p)=>Math.hypot(p[0]-c[0],p[1]-c[1])<Math.hypot(a[0]-c[0],a[1]-c[1])?p:a),d=[shape.clear.x-near[0],shape.clear.y-near[1]],l=Math.hypot(...d)||1;
+  shape.spots.push({p:near.map((x,i)=>x+d[i]/l*Math.min(2,l)),attach:k.part});
+  const step=ends.find(a=>a.part===k.part);if(step)step.outlined=false;
+  return false;
+ });
 }
 // Plain data only, so a worker can hand it to the page.
 function publishPlan(plan){
@@ -433,7 +488,7 @@ function publishPlan(plan){
  return {
   fit:plan.fit,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
   palette:plan.palette.map(p=>({hex:hexColor(p.rgb),word:colorName(p.rgb)})),
-  parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,flat:!!p.flat,mirrored:!!p.mirrored})),
+  parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,flat:!!p.flat,mirrored:!!p.mirrored,host:p.hostPiece??null})),
   details:plan.details.map(d=>({id:d.id,used:!!d.used,line:d.line,cavity:d.cavity,kind:d.kind||'marking',under:!!d.under,wide:d.wide||0,flat:d.flat||0,edge:d.edge||0,layers:d.layers||[],colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
   seams:plan.seams.filter(s=>s.id).map(s=>({id:s.id,part:s.part,sides:s.sides,solid:s.solid,gap:!!s.gap})).sort((a,b)=>a.id-b.id),
   pieces:plan.pieces.map(p=>({id:p.id,letter:p.letter,name:p.name,part:p.part,fabric:fabricOf(p.fabric),copies:p.copies,fold:p.fold,both:p.both,key:p.key,width:Number.isFinite(p.width)?p.width:null,peak:p.peak,rms:p.rms,area:p.area*(p.fold?2:1),shape:p.shape})),

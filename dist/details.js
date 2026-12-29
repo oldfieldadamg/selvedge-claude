@@ -72,6 +72,8 @@ function layerUse(plan,settings,id,color){
  const d=plan.details[id],l=d.layers?.find(l=>l.color===color);
  return color===d.colors[0]||l&&l.wide*(settings.size||200)/100>=STITCH.satin?'applique':'embroider';
 }
+// Details are numbered as they are listed, without gaps for unused ones.
+const detailTag=(plan,id)=>'D'+(plan.details.filter(d=>d.used&&d.id<id).length+1);
 // ---- Wording ---------------------------------------------------------------
 const USE_WORDS={applique:'appliqué',embroider:'embroider',skip:'leave out'};
 const detailName=d=>d.kind[0].toUpperCase()+d.kind.slice(1);
@@ -81,6 +83,44 @@ function detailReason(plan,settings,id){
 }
 function detailWork(plan,settings){
  const lists={applique:[],embroider:[],skip:[]};
- for(const d of plan.details)if(d.used)lists[detailUse(plan,settings,d.id)].push('D'+(d.id+1)+' '+d.kind+(d.count>1?' ×'+d.count:''));
+ for(const d of plan.details)if(d.used)lists[detailUse(plan,settings,d.id)].push(detailTag(plan,d.id)+' '+d.kind+(d.count>1?' ×'+d.count:''));
  return [lists.applique.length?'Cut out and sew on: '+lists.applique.join(', ')+'.':'',lists.embroider.length?'Embroider: '+lists.embroider.join(', ')+'.':'',plan.trims.length?'Cut the felt trims now and keep them for later.':''].filter(Boolean);
+}
+
+const oneOrMore=(word,list)=>word+(list.length>1?'s ':' ')+list.join(', ');
+// A part without a better name is called after its cloth.
+function partName(plan,settings,i){
+ const p=plan.parts[i];if(!/^Add-on/.test(p.name))return p.name;
+ const word=k=>{const q=plan.pieces.filter(q=>q.part===k).sort((a,b)=>b.area*b.copies-a.area*a.copies)[0];return q&&clothWord(plan,settings,q.fabric)||'small'},mine=word(i),same=plan.parts.map((_,k)=>k).filter(k=>/^Add-on/.test(plan.parts[k].name)&&word(k)===mine);
+ return mine[0].toUpperCase()+mine.slice(1)+' part'+(same.length>1?' '+(same.indexOf(i)+1):'');
+}
+const pieceName=(plan,settings,piece)=>piece.name.replace(/^Add-on( \d+)?(?= |$)/,()=>partName(plan,settings,piece.part));
+// Turning needs a hand-width at most, however long the seam is.
+const OPENING=70;
+function openSpan(line,scale){
+ const [a,b]=line.gap,want=OPENING/(line.length*scale);
+ if(line.central)return a===0?[0,Math.min(b,want/2)]:[Math.max(a,1-want/2),1];
+ const m=(a+b)/2,h=Math.min((b-a)/2,want/2);return [m-h,m+h];
+}
+// Finished length of the opening in one seam, in mm.
+function openLength(plan,settings,id){
+ const scale=(settings.size||200)/100,seam=plan.seams.find(s=>s.id===id);if(!seam)return 0;
+ return plan.pieces[seam.sides[0].piece].shape.lines.filter(l=>l.seam===id&&l.gap).slice(0,2).reduce((t,l)=>{const [a,b]=openSpan(l,scale);return l.central||!t?t+(b-a)*l.length*scale:t},0);
+}
+const roughly=mm=>mm<100?(Math.round(mm/5)/2)+' cm':Math.round(mm/10)+' cm';
+function stepTitle(plan,settings,step){return (step.part?partName(plan,settings,step.part):step.title)+(step.pair?' (make 2, mirrored)':'')}
+function stepLines(plan,settings,step){
+ if(step.details)return detailWork(plan,settings).concat(plan.details.some(d=>d.used)||plan.trims.length?[]:['Nothing to add at this size.']);
+ if(step.text)return [step.text];
+ const L=i=>plan.pieces[i].letter,low=i=>partName(plan,settings,i).toLowerCase();
+ if(step.attach)return step.attach.map(a=>{
+  const p=plan.parts[a.part],each=p.pair?'each ':'the ',on=a.host!=null?'piece '+L(a.host):'the body';
+  return p.role==='limb'?'Fold in the open edge of '+each+low(a.part)+' and ladder stitch it on '+(a.outlined?'over its dotted outline':'at its cross mark')+'.':'Ladder stitch '+each+low(a.part)+' to '+on+(a.outlined?', over its dotted outline.':', at its cross mark.');
+ });
+ return step.work.map(w=>{
+  if(w.do==='darts')return 'Close the '+(w.pieces.length>1?'darts':'dart')+' in '+w.pieces.map(L).join(', ')+'.';
+  if(w.do==='turn')return {base:'Leave the base open. Turn right side out and stuff.',baseLight:'Leave the base open. Turn right side out and stuff lightly.',light:'Turn right side out through the opening, stuff lightly and close it with ladder stitch.',firm:'Turn right side out through the opening, stuff firmly and close it with ladder stitch.'}[w.how];
+  const along=oneOrMore('seam',w.seams),say=w.do==='sew'?'Sew '+L(w.a)+' to '+L(w.b)+' along '+along:w.do==='close'?'Close '+along+' on the center line of '+L(w.a):'Sew the two '+L(w.a)+' pieces together, right sides facing, along '+along;
+  return (w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open in this one, where '+(w.seams.length>1?'seam '+w.open:'the seam')+' is marked in gold. ':'')+say+'.';
+ });
 }

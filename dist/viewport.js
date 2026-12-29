@@ -1,6 +1,6 @@
 // Bound raster work on high-density displays with per-pixel depth and a matching edge hit buffer.
 function paintModel(canvas,mesh,colors,layout,cuts,angle,showJoins,options={}){
- const scale=Math.min(window.devicePixelRatio||1,1.5,Math.sqrt(175000/(Math.max(1,canvas.clientWidth)*310))),w=Math.max(1,Math.round(canvas.clientWidth*scale)),h=Math.round((options.flat?215:310)*scale);
+ const wide=Math.max(1,options.wide||canvas.clientWidth),tall=options.tall||310,scale=options.sharp||Math.min(window.devicePixelRatio||1,1.5,Math.sqrt(175000/(wide*tall))),w=Math.max(1,Math.round(wide*scale)),h=Math.round((options.flat?215:tall)*scale);
  if(canvas.width!==w)canvas.width=w;
  if(canvas.height!==h)canvas.height=h;
  const ctx=canvas.getContext('2d'),pixels=ctx.createImageData(w,h),depth=new Float32Array(w*h).fill(-Infinity),hits=new Int32Array(w*h).fill(-1),keys=[];

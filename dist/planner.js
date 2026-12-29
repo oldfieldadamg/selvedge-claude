@@ -2,7 +2,7 @@
 // the pattern sheet respond at once.
 let planState=null,planWorker=null;
 const planViews=['fabric','pieces','fit','original'];
-const planPiece=p=>'<b>'+p.letter+'</b> '+escapeText(p.name);
+const planPiece=(plan,settings,p)=>'<b>'+p.letter+'</b> '+escapeText(pieceName(plan,settings,p));
 function planReset(){planWorker?.terminate();planWorker=null;planState=null}
 function planYaw(){return planState?.plan?.front>0?-15:165}
 function startPlan(){
@@ -104,7 +104,7 @@ function drawPlan(){
  el('planResize').hidden=advice.suggested<=settings.size;
  el('planResize').textContent='Use '+advice.suggested+' mm';state.suggested=advice.suggested;
  const mm=x=>(x*settings.size/100).toFixed(1),seams=[...new Set(chosen.shape.lines.filter(l=>l.seam).map(l=>l.seam))];
- el('planPiece').innerHTML=planPiece(chosen)+' · cut '+chosen.copies+(chosen.copies>1?' (mirrored pair)':'')+' in '+escapeText(fabricName(plan,chosen.fabric))+'<br>Sewn along seam'+(seams.length>1?'s ':' ')+seams.join(', ')+'. Cloth gives up to '+Math.round(100*chosen.peak)+'% at its tightest spot.';
+ el('planPiece').innerHTML=planPiece(plan,settings,chosen)+' · cut '+chosen.copies+(chosen.copies>1?' (mirrored pair)':'')+' in '+escapeText(fabricName(plan,chosen.fabric))+'<br>Sewn along seam'+(seams.length>1?'s ':' ')+seams.join(', ')+'. Cloth gives up to '+Math.round(100*chosen.peak)+'% at its tightest spot.';
  const id=JSON.stringify(settings);
  if(state.draft!==id){
   state.draft=id;state.sheet=draftSheet(plan,settings);refreshDetails(state,settings);
@@ -121,7 +121,7 @@ function drawPlan(){
 }
 // The screen view trims unused cloth; the file keeps the full fabric width.
 function previewBox(sheet,settings){
- const box=sheet.box.split(' ').map(Number),used=Math.max(150,...sheet.sections.map(s=>s.reach));
+ const box=sheet.box.split(' ').map(Number),used=Math.max(175,...sheet.sections.map(s=>s.reach));
  return [box[0],box[1],Math.min(box[2],used),box[3]].map(num).join(' ');
 }
 const fabricName=(plan,i)=>'fabric '+(i+1)+' ('+(clothWord(plan,planState,i)||'color not in file')+')';
@@ -141,11 +141,11 @@ function listPlan(state){
  const {plan}=state,cut=state.model.reduced,shown=cut?[{level:'info',text:'Simplified from '+cut.from.toLocaleString('en-US')+' to '+cut.to.toLocaleString('en-US')+' triangles when opened, with the original colors.'},...plan.notes]:plan.notes;
  el('planNotes').innerHTML=shown.map(n=>'<li class="'+n.level+'">'+escapeText(n.text)+'</li>').join('');
  el('planFabrics').innerHTML=plan.fabrics.map((f,i)=>'<label class="swatch"><input type="color" data-fabric="'+i+'" value="'+(state.colors[i]||f.hex)+'"> Fabric '+(i+1)+' · '+'<span data-word="'+i+'">'+(clothWord(plan,state,i)||'choose a color')+'</span></label>').join('');
- const used=plan.details.filter(d=>d.used),choice=(d,now)=>'<select data-detail="'+d.id+'" aria-label="'+detailName(d)+' D'+(d.id+1)+'">'+[['','Auto'],['applique','Appliqué'],['embroider','Embroider'],['skip','Leave out']].map(([v,t])=>'<option value="'+v+'"'+(v===now?' selected':'')+'>'+t+'</option>').join('')+'</select>';
- el('planDetails').innerHTML=used.map(d=>'<li>'+detailIcon(plan,d)+'<span><b>'+detailName(d)+(d.count>1?' ×'+d.count:'')+'</b> · D'+(d.id+1)+' on '+d.pieces.map(i=>plan.pieces[i].letter).join(', ')+'<small data-why="'+d.id+'"></small></span>'+choice(d,state.details[d.id]||'')+'</li>').join('')+
+ const used=plan.details.filter(d=>d.used),choice=(d,now)=>'<select data-detail="'+d.id+'" aria-label="'+detailName(d)+' '+detailTag(plan,d.id)+'">'+[['','Auto'],['applique','Appliqué'],['embroider','Embroider'],['skip','Leave out']].map(([v,t])=>'<option value="'+v+'"'+(v===now?' selected':'')+'>'+t+'</option>').join('')+'</select>';
+ el('planDetails').innerHTML=used.map(d=>'<li>'+detailIcon(plan,d)+'<span><b>'+detailName(d)+(d.count>1?' ×'+d.count:'')+'</b> · '+detailTag(plan,d.id)+' on '+d.pieces.map(i=>plan.pieces[i].letter).join(', ')+'<small data-why="'+d.id+'"></small></span>'+choice(d,state.details[d.id]||'')+'</li>').join('')+
   plan.trims.map(t=>'<li><svg class="mark" viewBox="-4 -4 8 8"><circle r="3" fill="'+t.color+'" stroke="#5b4a3a" stroke-width=".3"/></svg><span>'+escapeText(t.word)+' trim ×'+t.count+' on '+plan.pieces.filter(p=>t.pieces.includes(p.id)).map(p=>p.letter).join(', ')+'. Felt template on the sheet.</span></li>').join('');
  el('planSheet').innerHTML='<option value="all">All fabrics, one after another</option>'+plan.fabrics.map((f,i)=>'<option value="'+i+'">Fabric '+(i+1)+' only</option>').join('')+'<option value="trim">Appliqué and felt only</option>';
- el('planSteps').innerHTML=plan.steps.map((s,i)=>'<li><button data-step="'+i+'">'+escapeText(s.title)+'</button>'+(s.details?'<div data-work></div>':(s.lines||[s.text]).map(l=>'<p>'+escapeText(l)+'</p>').join(''))+'</li>').join('');
+ el('planSteps').innerHTML=plan.steps.map((s,i)=>'<li><button data-step="'+i+'"></button><div data-work="'+i+'"></div></li>').join('');
 }
 // Suggestions follow the finished size until a choice is made by hand.
 function refreshDetails(state,settings){
@@ -156,8 +156,11 @@ function refreshDetails(state,settings){
   if(auto)auto.textContent='Auto: '+USE_WORDS[judgeDetail(plan,d.id,settings.size).use];
   if(why)why.textContent=detailReason(plan,settings,d.id);
  }
- const work=el('planSteps').querySelector?.('[data-work]');
- if(work)work.innerHTML=(detailWork(plan,settings).map(l=>'<p>'+escapeText(l)+'</p>').join('')||'<p>Nothing to add at this size.</p>');
+ plan.steps.forEach((step,i)=>{
+  const title=el('planSteps').querySelector?.('[data-step="'+i+'"]'),work=el('planSteps').querySelector?.('[data-work="'+i+'"]');
+  if(title)title.textContent=stepTitle(plan,settings,step);
+  if(work)work.innerHTML=stepLines(plan,settings,step).map(l=>'<p>'+escapeText(l)+'</p>').join('');
+ });
 }
 function pickPlanPiece(id){
  if(id==null||+id<0||!planState?.plan)return;
