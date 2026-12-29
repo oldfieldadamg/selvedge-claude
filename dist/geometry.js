@@ -27,7 +27,7 @@ function meshData(mesh){
  const {v,f}=mesh,edges=new Map();
  const normals=f.map((tri,i)=>{
  let [a,b,c]=tri.map(k=>v[k]),n=cross(sub(b,a),sub(c,a)),size=len(n);
- if(size<1e-8)throw Error('Degenerate triangle in model');
+ if(!(size>1e-24))throw Error('Degenerate triangle in model');
  tri.forEach((a,j)=>{let b=tri[(j+1)%3],k=key(a,b);if(!edges.has(k))edges.set(k,{k,a,b,faces:[]});edges.get(k).faces.push(i)});
  return n.map(x=>x/size)});
  for(let e of edges.values()){if(e.faces.length>2)throw Error('Non-manifold edge. Repair the OBJ before import.');

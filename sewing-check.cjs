@@ -1,8 +1,8 @@
 // Sewing plan checks on an invented creature. Run one case with
 // node sewing-check.cjs <case>, or all of them side by side without a name.
-const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
-const ctx=vm.createContext({console,structuredClone});
-vm.runInContext(['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
+const fs=require('node:fs'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
+// One plain function around the app's scripts: global lookups in a vm context are slow.
+const code=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','remold','bulges','sewn'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
 // Keep the working copy of the last plan so checks can look inside it.
 let inner;publishPlan=(old=>plan=>{inner=plan;return old(plan)})(publishPlan);
 globalThis.inside=()=>inner;
@@ -15,7 +15,9 @@ dartLines=(old=>(s,faces,context,now)=>{
   for(const line of lines){const t={...base,v:base.v.slice(),f:base.f.slice(),from:base.from.slice(),slits:new Set(base.slits)};if(cutDart(t,t.f.map((_,i)=>i),now,line,index))tried.push(isDisc(openSlits(t)))}
  }
  return lines;
-})(dartLines);`,ctx);
+})(dartLines);`;
+const ctx=new Function('document',code+'\n;return {'+[...new Set([...code.matchAll(/^(?:async )?function\s+(\w+)|^const\s+(\w+)\s*=/gm)].map(m=>m[1]||m[2]))].join(',')+'}')({getElementById:()=>null});
+ctx.inside=globalThis.inside;ctx.tried=globalThis.tried;
 
 // ---- An invented creature -------------------------------------------------
 const ball=(c,r)=>p=>{const q=p.map((x,k)=>(x-c[k])/r[k]),d=Math.hypot(...q);return (d-1)*Math.min(...r)};
@@ -242,7 +244,7 @@ const cases={
  },
  cuts(){
   // The lessons name real cut sets, and ranking them never loses or repeats one.
-  const names=vm.runInContext('CUT_NAMES',ctx),sets=vm.runInContext('CUT_SETS',ctx),lessons=vm.runInContext('CUT_LESSONS',ctx);
+  const names=ctx.CUT_NAMES,sets=ctx.CUT_SETS,lessons=ctx.CUT_LESSONS;
   for(const kind of ['single','center']){
    const all=names.filter(n=>sets[n].kind===kind);
    assert(lessons[kind].length>200);
@@ -261,22 +263,6 @@ const cases={
   const pieces=[...new Set(labels)];
   assert(pieces.length>=1&&pieces.length<=3,'A plain tube took '+pieces.length+' pieces');
   for(const l of pieces){const r=ctx.assessPanel(s,labels.map((x,i)=>x===l?i:-1).filter(i=>i>=0),context);assert(r&&r.flat.p95<.12,'The tube does not lie flat')}
- },
- stump(){
-  // An arm taken off too low leaves a stump, which must be taken with it as one part.
-  const model=creature({painted:false,tail:false});
-  vm.runInContext('let split;splitParts=(old=>(s,...rest)=>{split=[copySurface(s),...rest];return old(s,...rest)})(splitParts);globalThis.stump='+(model=>{
-   collectParts(model,{surfaces:model.surfaces,palette:[],details:[],parts:[],pieces:[],seams:[],trims:[],notes:[],fit:.12},{},()=>{});
-   const [s,mirrored]=split,arm=findLimbs(s,mirrored).filter(l=>!l.middle).sort((a,b)=>s.v[b.tip][2]-s.v[a.tip][2])[0],low={...arm,x:.45*arm.x},count=s.v.length;
-   low.area=s.f.reduce((a,t,i)=>a+(t.every(k=>low.field[k]<low.x)?triangleArea(s,i):0),0);
-   const {rest}=detachLimbs(copySurface(s),[low],mirrored,1),again=findLimbs(rest,mirrored),whole=extendLimb(low,again,rest,1,1,count);
-   const parts=whole&&detachLimbs(copySurface(s),[whole],mirrored,1);
-   return {arm:arm.area,low:low.area,whole:whole?.area,left:parts&&findLimbs(parts.rest,mirrored).filter(l=>!l.middle).length};
-  }).toString(),ctx);
-  const r=ctx.stump(model);
-  assert(r.low<.7*r.arm,'The first cut should be too low');
-  assert(r.whole>.8*r.arm&&r.whole<1.3*r.arm,'Expected the whole arm, '+r.arm.toFixed(0)+', got '+r.whole);
-  assert.equal(r.left,1,'Only the leg should be left');
  }
 };
 const [only]=process.argv.slice(2);

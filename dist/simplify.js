@@ -158,7 +158,7 @@ function refineInk(s,surfaces,least=1.2){
 // allowed distance, so small relief goes while a nose, ear or leg keeps its size.
 const ROUNDING=[1.5,2.25,3.2];
 function simplerRadius(s,radius,mirrored,allowed){
- const base=gentleRadius(s,radius);
+ const base=gentleRadius(s,radius,mirrored);
  if(!(allowed>0))return base;
  const n=s.v.length,least=Array.isArray(base)?base:new Array(n).fill(base),near=neighborLists(s),out=least.slice(),open=new Uint8Array(n).fill(1);
  for(const factor of ROUNDING){

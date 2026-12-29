@@ -15,6 +15,8 @@ async function check(){
  const glb=Buffer.concat([Buffer.alloc(12),chunk(0x4e4f534a,Buffer.from(JSON.stringify(doc)),32),chunk(0x004e4942,bin,0)]);
  glb.write('glTF');glb.writeUInt32LE(2,4);glb.writeUInt32LE(glb.length,8);await square([file('mesh.glb',glb)]);
  const stl=Buffer.alloc(134);stl.writeUInt32LE(1,80);stl.writeFloatLE(1,108);stl.writeFloatLE(1,124);
+ // A triangle without area is left out instead of stopping the import.
+ {const {model}=await importModel([file('flat.obj','v 0 0 0\nv 1 0 0\nv 0 1 0\nv .5 0 0\nf 1 2 3\nf 1 4 2')]);assert.equal(model.f.length,1)}
  for(const data of [stl,'solid sample\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid']){
   assert.equal((await importModel([file('triangle.stl',data)])).model.f.length,1);
  }

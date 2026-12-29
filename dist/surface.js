@@ -168,8 +168,7 @@ function neighborLists(s){
  return list.map(x=>[...x]);
 }
 // Fast-marching distance over the surface from a set of vertices.
-// `slow` stretches distance locally, so fronts settle into creases.
-function geodesic(s,seeds,around=vertexFaces(s),slow=null){
+function geodesic(s,seeds,around=vertexFaces(s)){
  const d=new Float64Array(s.v.length).fill(Infinity),done=new Uint8Array(s.v.length),heap=[];
  const push=(k,x)=>{
   let i=heap.length;heap.push(null);
@@ -194,15 +193,15 @@ function geodesic(s,seeds,around=vertexFaces(s),slow=null){
   done[u]=1;
   for(const i of around[u])for(const w of s.f[i]){
    if(done[w])continue;
-   const o=s.f[i].find(k=>k!==u&&k!==w),pace=slow?(slow[u]+slow[w]+slow[o])/3:1;
-   let best=x+pace*len(sub(s.v[w],s.v[u]));
+   const o=s.f[i].find(k=>k!==u&&k!==w);
+   let best=x+len(sub(s.v[w],s.v[u]));
    if(done[o]){
     // Unfold the triangle and extend the planar front reaching u and o.
-    const a=sub(s.v[u],s.v[o]),b=sub(s.v[w],s.v[o]),h=len(a),l=pace*h,bx=pace*dot(a,b)/h,by=Math.sqrt(Math.max(0,pace*pace*dot(b,b)-bx*bx));
-    const du=d[u],dv=d[o],px=(dv*dv-du*du+l*l)/(2*l),py2=dv*dv-px*px;
+    const a=sub(s.v[u],s.v[o]),b=sub(s.v[w],s.v[o]),h=len(a),bx=dot(a,b)/h,by=Math.sqrt(Math.max(0,dot(b,b)-bx*bx));
+    const du=d[u],dv=d[o],px=(dv*dv-du*du+h*h)/(2*h),py2=dv*dv-px*px;
     if(py2>=0){
      const py=-Math.sqrt(py2),t=py/(py-by),hit=px+(bx-px)*t;
-     if(hit>=0&&hit<=l)best=Math.min(best,Math.hypot(bx-px,by-py));
+     if(hit>=0&&hit<=h)best=Math.min(best,Math.hypot(bx-px,by-py));
     }
    }
    if(best<d[w]-1e-12){d[w]=best;push(w,best)}

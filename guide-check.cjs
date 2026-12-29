@@ -1,11 +1,11 @@
 // The sewing guide: steps in a workable order, pages that fit, a true-scale PDF.
-const fs=require('node:fs'),vm=require('node:vm'),zlib=require('node:zlib'),assert=require('node:assert/strict');
-const files=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','pdf','guide','pages','example','planner'];
-const env=vm.createContext({console,structuredClone,atob,Blob,Response,CompressionStream,Uint8Array,setTimeout});
-vm.runInContext(files.map(n=>fs.readFileSync('dist/'+n+'.js','utf8')).join('\n;\n')+'\n;Object.assign(globalThis,{PAPERS,TALL,COLUMN,PATTERN,SHARE,WORDS,stack,tooLarge,largestOnePage,startSize,inInches,runsOf,plushName,pdfPath,tilePiece,drawTemplate,stepBlocks,cutPages,wordsPage,coverPage,detailCards,patternSheets,guidePages,buildGuide,makePdf,exampleModel,buildPlan})',env);
+const fs=require('node:fs'),zlib=require('node:zlib'),assert=require('node:assert/strict');
+const files=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','pdf','guide','pages','example','planner','sewn','remold','bulges'];
+// One plain function around the app's scripts: global lookups in a vm context are slow.
+const env=new Function('document',files.map(n=>fs.readFileSync('dist/'+n+'.js','utf8')).join('\n;\n')+'\n;return {PAPERS,TALL,COLUMN,PATTERN,SHARE,WORDS,stack,tooLarge,largestOnePage,startSize,inInches,runsOf,plushName,pdfPath,tilePiece,drawTemplate,stepBlocks,cutPages,wordsPage,coverPage,detailCards,patternSheets,guidePages,buildGuide,makePdf,exampleModel,buildPlan,planModel}')({getElementById:()=>null});
 const inside=(p,l)=>{let c=false;for(let i=0,j=l.length-1;i<l.length;j=i++)if((l[i][1]>p[1])!==(l[j][1]>p[1])&&p[0]<(l[j][0]-l[i][0])*(p[1]-l[i][1])/(l[j][1]-l[i][1])+l[i][0])c=!c;return c};
 (async()=>{
- const model=env.exampleModel(),plan=env.buildPlan(model),settings={size:180,gap:6,colors:{},details:{},pairs:true};
+ const model=env.exampleModel(),plan=env.planModel(model),settings={size:env.startSize(plan),gap:6,colors:{},details:{},pairs:true};
  // The example reads as intended: a face, a matching pair of sides, a pit with an outline.
  assert.deepEqual([...plan.details.filter(d=>d.used).map(d=>d.kind)].sort(),['cheek','eye','mouth']);
  assert(plan.pieces.some(p=>p.fold)&&plan.parts.length===2);
@@ -34,7 +34,7 @@ const inside=(p,l)=>{let c=false;for(let i=0,j=l.length-1;i<l.length;j=i++)if((l
  {
   const odd=env.exampleModel(),{data,width,height}=odd.surfaces.find(s=>s.image).image,ink=[[-12,4,'blue',[30,60,200]],[-10,24,'red',[200,30,30]],[12,4,'black',[38,33,30]]];
   for(let j=0;j<height;j++)for(let i=0;i<width;i++){const x=(i+.5)/width*80-40,z=50-(j+.5)/height*100;data.set([...(ink.find(q=>Math.hypot(x-q[0],z-q[1])<4.5)?.[3]||[214,224,128]),255],4*(j*width+i))}
-  const lone=env.buildPlan(odd,{mirror:'none'}),at={};
+  const lone=env.planModel(odd,{mirror:'none'}),at={};
   for(const d of lone.details.filter(d=>d.used)){
    const hex=lone.palette[d.colors[0]].hex,rgb=[1,3,5].map(k=>parseInt(hex.slice(k,k+2),16)),name=ink.find(q=>q[3].every((x,k)=>Math.abs(x-rgb[k])<40))?.[2];
    const path=env.drawTemplate(lone,lone.pieces[d.pieces[0]],settings,false).body(0,0).match(new RegExp('<path d="([^"]+)" fill="'+hex+'" fill-opacity="[^"]+" fill-rule'))[1],n=path.match(/-?[\d.]+/g).map(Number),mean=k=>n.filter((_,i)=>i%2===k).reduce((s,x)=>s+x,0)/(n.length/2);

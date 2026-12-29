@@ -2,7 +2,7 @@
 // that shows one sewing step at a time. The full page stays as Advanced tools;
 // both share the model, the plan, the size and the choices made on either side.
 const SAVED='selvedge-sewing';
-const easy={on:false,screen:'start',error:'',guide:null,guideFor:'',building:null,paper:null,sewing:null,all:false,urls:[],waiting:false};
+const easy={on:false,screen:'start',error:'',guide:null,guideFor:'',building:null,sewn:false,paper:null,sewing:null,all:false,urls:[],waiting:false};
 const easyScreens=['model','size','fabric','make'];
 const easyMode=()=>easy.on;
 const marked=t=>escapeText(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\^\^(.+?)\^\^/g,'<b class="red">$1</b>');
@@ -16,7 +16,9 @@ function easyBar(now){
  return '<nav class="eSteps" aria-label="Steps">'+['Model','Size','Fabric','Make'].map((t,i)=>'<button data-go="'+(i?easyScreens[i]:'start')+'"'+(i===at?' aria-current="step"':i<at?' class="past"':'')+(i&&!ready?' disabled':'')+'><i>'+(i<at?'✓':i+1)+'</i>'+t+'</button>').join('')+'</nav>';
 }
 const easyFoot=()=>'<footer class="eFoot"><button class="link" data-do="advanced">Advanced tools</button><a href="source.zip" download>Open-source project</a></footer>';
-const stage=(more='')=>'<div class="eStage '+more+'"><canvas id="easyModel" aria-label="3D view of the plush. Drag to turn it."></canvas><div class="eRuler" id="easyRuler" hidden><span></span></div></div>';
+const stage=(more='',extra='')=>'<div class="eStage '+more+'"><canvas id="easyModel" aria-label="3D view of the plush. Drag to turn it."></canvas><div class="eRuler" id="easyRuler" hidden><span></span></div>'+extra+'</div>';
+// The planned shape, or how the flat pieces come out once sewn and stuffed.
+const sewnSwitch=()=>planState?.plan?.mesh.sewn?'<button class="eSewn" data-do="sewn" aria-pressed="'+easy.sewn+'">'+(easy.sewn?'Show the design':'See it sewn')+'</button>':'';
 const easyViews={
  start(){
   const saved=loadSewing(),open=easyPlan()?.plan;
@@ -24,17 +26,17 @@ const easyViews={
    (easy.error?'<p class="bad" role="alert">'+escapeText(easy.error)+'</p>':'')+
    (saved?'<button class="btn" data-do="resume">Keep sewing: '+escapeText(saved.title)+' plush, step '+Math.min(saved.at+1,saved.steps.length)+' of '+saved.steps.length+'</button>':'')+
    (open?'<button class="btn" data-go="size">Back to '+escapeText(plushName(name))+' plush</button>':'')+
-   '<span class="fill"></span><label class="btn main"><input type="file" id="easyFile" multiple accept=".obj,.stl,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,application/octet-stream"><span id="easyPick">Choose a 3D model</span></label><button class="btn" data-do="example">Try it with an avocado</button><p class="quiet">GLB files keep their colors. OBJ, STL and glTF work too. Your model stays on this device.</p></div></div>'+easyFoot();
+   '<span class="fill"></span><label class="btn main"><input type="file" id="easyFile" multiple accept=".obj,.mtl,.stl,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,application/octet-stream"><span id="easyPick">Choose a 3D model</span></label><button class="btn" data-do="example">Try it with an avocado</button><p class="quiet">GLB files keep their colors. OBJ, STL and glTF work too. Your model stays on this device.</p></div></div>'+easyFoot();
  },
  model(){
-  return easyBar('model')+'<div class="eBody two"><div class="lead"><h2 tabindex="-1">Planning your plush</h2>'+stage('waiting still')+'</div><div class="eSide"><progress id="easyMeter" max="100" value="4" aria-label="Planning"></progress><ul class="eStages" id="easyStages" aria-live="polite"></ul><p>This usually takes less than a minute. Keep this page open.</p><button class="btn" data-do="cancel">Cancel</button></div></div>';
+  return easyBar('model')+'<div class="eBody two"><div class="lead"><h2 tabindex="-1">Planning your plush</h2>'+stage('waiting still')+'</div><div class="eSide"><progress id="easyMeter" max="100" value="4" aria-label="Planning"></progress><ul class="eStages" id="easyStages" aria-live="polite"></ul><p>This takes about a minute, longer on a phone. Keep this page open.</p><button class="btn" data-do="cancel">Cancel</button></div></div>';
  },
  size(){
-  return easyBar('size')+'<div class="eBody two"><div class="lead"><h2 tabindex="-1">How big should it be?</h2>'+stage()+'</div><div class="eSide"><p class="eBig" id="easySize"></p><input type="range" id="easySlide" min="10" max="40" step="1" aria-label="Finished size in centimetres"><div class="eEnds"><span>10 cm</span><span>40 cm</span></div><div id="easyAdvice"></div><p id="easyLevel"></p><span class="fill"></span><button class="btn main" data-go="fabric">Next: fabric</button></div></div>';
+  return easyBar('size')+'<div class="eBody two"><div class="lead"><h2 tabindex="-1">How big should it be?</h2>'+stage('',sewnSwitch())+'</div><div class="eSide"><p class="eBig" id="easySize"></p><input type="range" id="easySlide" min="10" max="40" step="1" aria-label="Finished size in centimetres"><div class="eEnds"><span>10 cm</span><span>40 cm</span></div><div id="easyAdvice"></div><p id="easyLevel"></p><span class="fill"></span><button class="btn main" data-go="fabric">Next: fabric</button></div></div>';
  },
  fabric(){
   const {plan}=planState;
-  return easyBar('fabric')+'<div class="eBody two"><div class="lead wideOnly">'+stage()+'</div><div class="eSide"><h2 tabindex="-1">Fabric to buy</h2>'+plan.fabrics.map((f,i)=>'<div class="eCloth"><input type="color" id="easyCloth'+i+'" data-cloth="'+i+'" value="'+fabricHex(plan,planState,i)+'"><p data-need="'+i+'"></p><label for="easyCloth'+i+'">Change</label></div>').join('')+
+  return easyBar('fabric')+'<div class="eBody two"><div class="lead wideOnly">'+stage('',sewnSwitch())+'</div><div class="eSide"><h2 tabindex="-1">Fabric to buy</h2>'+plan.fabrics.map((f,i)=>'<div class="eCloth"><input type="color" id="easyCloth'+i+'" data-cloth="'+i+'" value="'+fabricHex(plan,planState,i)+'"><p data-need="'+i+'"></p><label for="easyCloth'+i+'">Change</label></div>').join('')+
    '<p class="quiet">New to sewing? Fleece is the easiest: it doesn’t fray.</p><div id="easyDetails"></div><span class="fill"></span><button class="btn main" data-go="make">Next: make it</button></div></div>';
  },
  make(){
@@ -84,7 +86,7 @@ function drawEasy(){
    paintModel(canvas,centered(easy.example),easy.example.f.map(()=>blank),{joined:new Set()},new Set(),165,false,{...look,pitch:6,zoom:1.05,hideEdges:true,surfaces:easy.example.surfaces});
   }else if(state?.plan){
    const settings=easySettings(),{colors,on}=clothColors(state.plan,settings);
-   paintModel(canvas,state.plan.mesh,colors,{joined:state.joined},new Set(),yaw,false,{...look,surfaces:on.map((x,i)=>x?state.surfaces[i]:null)});
+   paintModel(canvas,easy.sewn?state.sewn:state.plan.mesh,colors,{joined:state.joined},new Set(),yaw,false,{...look,surfaces:on.map((x,i)=>x?state.surfaces[i]:null)});
   }else paintModel(canvas,centered(current),current.f.map(()=>blank),{joined:new Set()},new Set(),180+viewTurn(current),false,{...look,pitch:8,hideEdges:true,surfaces:current.surfaces});
  }
  if(easy.screen==='model')drawProgress(state);
@@ -95,12 +97,15 @@ function drawProgress(state){
  if(!state){showEasy('start');return}
  if(state.error){easy.error='This model couldn’t be turned into a pattern. '+state.error;planReset();showEasy('start');return}
  if(state.plan){
-  const size=startSize(state.plan,el('gap').valueAsNumber);el('size').value=size;easy.guide=null;
+  const size=startSize(state.plan,el('gap').valueAsNumber);el('size').value=size;easy.guide=null;easy.sewn=false;
   showEasy('size');return;
  }
- const t=state.text||'',n=t.match(/\((\d+) of (\d+)\)/),at=/^Drawing/.test(t)?3:n||/^Shaping|^Planning/.test(t)?2:/^Finding/.test(t)?1:0;
- el('easyMeter').value=[6,18,n?25+65*(n[1]-1)/n[2]:25,93][at];
- el('easyStages').innerHTML=[['Reading the colors','Read the colors'],['Finding the parts',n?'Found '+count(+n[2],'part'):'Found the parts'],['Working out the pieces'+(n&&+n[2]>1?' ('+n[1]+' of '+n[2]+')':''),'Worked out the pieces'],['Drawing the pattern','']].map(([doing,done],i)=>'<li class="'+(i<at?'done':i===at?'now':'')+'">'+(i<at?'✓ '+done:i===at?doing+'…':doing)+'</li>').join('');
+ const t=state.text||'',n=t.match(/\((\d+) of (\d+)\)/);
+ // A second, simpler attempt never sends the list back to the start.
+ if(/^Trying/.test(t))state.again=true;
+ const at=state.again?4:/^Drawing|^Sewing/.test(t)?3:n||/^Shaping|^Planning/.test(t)?2:/^Finding/.test(t)?1:0;
+ state.meter=Math.max(state.meter||0,[4,12,n?18+40*(n[1]-1)/n[2]:18,60,n?74+20*(n[1]-1)/n[2]:66][at]);el('easyMeter').value=state.meter;
+ el('easyStages').innerHTML=[['Cleaning up the shape','Cleaned up the shape'],['Finding the parts',n?'Found '+count(+n[2],'part'):'Found the parts'],['Working out the pieces'+(n&&+n[2]>1?' ('+n[1]+' of '+n[2]+')':''),'Worked out the pieces'],['Drawing the pattern','Drew the pattern'],...(state.again?[['Trying a simpler shape, to save you some sewing','']]:[])].map(([doing,done],i)=>'<li class="'+(i<at?'done':i===at?'now':'')+'">'+(i<at?'✓ '+done:i===at?doing+'…':doing)+'</li>').join('');
 }
 function drawSize(plan){
  const mm=el('size').valueAsNumber,gap=el('gap').valueAsNumber,cm=Math.max(10,Math.min(40,Math.round(mm/10))),{longest,r}=easyShape(),way=['wide','long','tall'][longest];
@@ -109,6 +114,8 @@ function drawSize(plan){
  const large=tooLarge(plan,mm,gap),advice=sizeAdvice(plan,mm),best=largestOnePage(plan,gap),notes=[];
  if(large.length)notes.push('<p class="care"><b>Some pages need taping.</b> '+(large.length>1?count(large.length,'piece')+' are':'One piece is')+' bigger than a sheet of paper. The guide shows where to tape.'+(best>=100?' At '+inCm(best)+' or less, every piece fits on one sheet.':'')+'</p>');
  if(advice.small.length){const better=Math.min(400,advice.suggested),many=advice.small.length;notes.push('<p class="care"><b>'+(many>1?many+' pieces are':'One piece is')+' very small.</b> Sew '+(many>1?'them':'it')+' by hand'+(better>mm+5?', or choose '+inCm(better)+' to make sewing easier.':'.')+'</p>')}
+ if(plan.gap>.002)notes.unshift('<p class="bad" role="alert"><b>Part of this model has no pattern.</b> About '+Math.max(1,Math.round(100*plan.gap))+'% of its surface could not be laid flat. Try a simpler model, or fix that part in a 3D editor first.</p>');
+ if(easy.sewn&&plan.sewn)notes.push('<p class="tell"><b>This is a simulation.</b> It sews the flat pieces together and fills them. The result is on average '+(plan.sewn.mean*mm/100).toFixed(1)+' mm away from the design. Real cloth and stuffing will differ.</p>');
  if(!notes.length)notes.push('<p class="good"><b>Good size.</b> Every piece fits on one sheet of paper, so there’s nothing to tape together.</p>');
  el('easyAdvice').innerHTML=notes.join('<br>');
  el('easyLevel').innerHTML='<b>'+levelOf(plan)+'</b> · '+count(cutCount(plan),'piece')+' · '+count(sewCount(plan),'seam')+' · '+count(plan.fabrics.length,'fabric');
@@ -261,6 +268,7 @@ function bindEasy(){
   if(step!=null)moveSewing(+step);
   if(act==='example')planEasy(exampleModel(),'Avocado');
   if(act==='advanced')setEasy(false);
+  if(act==='sewn'){easy.sewn=!easy.sewn;b.textContent=easy.sewn?'Show the design':'See it sewn';b.setAttribute('aria-pressed',easy.sewn);queuePreview()}
   if(act==='cancel'){planReset();showEasy('start')}
   if(act==='pdf')downloadGuide(b);
   if(act==='svg')downloadSvg();

@@ -1,6 +1,6 @@
-importScripts(...['geometry','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','pieces','details','sewing'].map(n=>n+'.js?v=plan4'));
+importScripts(...['geometry','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sewn','remold','bulges'].map(n=>n+'.js?v=plan5'));
 onmessage=({data})=>{
  try{
-  postMessage({plan:buildPlan(data.model,data.options,text=>postMessage({text}))});
+  postMessage({plan:planModel(data.model,data.options,text=>postMessage({text}))});
  }catch(error){postMessage({error:error.message})}
 };

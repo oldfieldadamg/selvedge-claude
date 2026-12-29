@@ -25,8 +25,8 @@ function surfaceFinder(v,f,cell){
  };
  // `accept` can refuse a face, for example the far side of a thin sheet.
  // The answer for the previous point is tried first: neighbours are often alike.
- let last=-1;
- return (p,reach,accept)=>{
+ let last=-1,links=null;
+ const search=(p,reach,accept)=>{
   out.d=reach*reach;out.face=-1;turn++;
   if(last>=0&&(!accept||accept(last))){stamp[last]=turn;const h=probe(last,p[0],p[1],p[2]);if(h.d<out.d){out.d=h.d;out.face=last;out.u=h.u;out.w=h.w}}
   const c=p.map(at),most=Math.ceil(reach/cell),off=(i,k)=>{const x=i*cell-p[k];return x>0?x:x<-cell?-cell-x:0},wall=Math.min(...p.map((x,k)=>Math.min(x-c[k]*cell,(c[k]+1)*cell-x)));
@@ -40,6 +40,17 @@ function surfaceFinder(v,f,cell){
   }
   last=out.face;return out;
  };
+ // Neighbouring pixels lie on neighbouring triangles: step from the last hit to
+ // whichever triangle around it is nearer. Good enough when it ends very close.
+ search.walk=(p,accept,close)=>{
+  if(last<0||!accept(last))return null;
+  if(!links){const at=new Map();links=f.map(()=>[]);f.forEach((t,i)=>{for(let j=0;j<3;j++){const k=edgeId(t[j],t[(j+1)%3]),o=at.get(k);if(o==null)at.set(k,i);else{links[i].push(o);links[o].push(i)}}})}
+  let now=last,h=probe(now,p[0],p[1],p[2]);
+  for(let step=0;step<40;step++){let best=-1;for(const i of links[now]){if(!accept(i))continue;const q=probe(i,p[0],p[1],p[2]);if(q.d<h.d-1e-12){h=q;best=i}}if(best<0)break;now=best}
+  if(h.d>close*close)return null;
+  last=now;out.d=h.d;out.face=now;out.u=h.u;out.w=h.w;return out;
+ };
+ return search;
 }
 function collapseMesh(v,f,target){
  const n=v.length,V=v.map(p=>p.slice()),F=f.map(t=>t.slice()),live=new Uint8Array(F.length).fill(1),around=V.map(()=>[]),Q=new Float64Array(10*n),age=new Int32Array(n);
@@ -90,14 +101,14 @@ function collapseMesh(v,f,target){
 function bakeColors(old,next,unit){
  const {v,f,surfaces}=old;if(!surfaces?.some(Boolean))return next.f.map(()=>null);
  const normal=(V,t)=>{const [a,b,c]=t.map(k=>V[k]),x=cross(sub(b,a),sub(c,a)),l=len(x)||1;return x.map(y=>y/l)};
- const side=f.map(t=>normal(v,t)),find=surfaceFinder(v,f,1.6*unit),tiles=Math.ceil(next.f.length/2),across=Math.ceil(Math.sqrt(tiles)),n=Math.max(6,Math.min(18,Math.floor(1024/across))),size=across*n,data=new Uint8ClampedArray(4*size*size).fill(255);
+ const side=f.map(t=>normal(v,t)),find=surfaceFinder(v,f,1.6*unit),turn=next.flip?-1:1,tiles=Math.ceil(next.f.length/2),across=Math.ceil(Math.sqrt(tiles)),n=Math.max(6,Math.min(14,Math.floor(1024/across))),size=across*n,data=new Uint8ClampedArray(4*size*size).fill(255);
  const image={width:size,height:size,data};
  return next.f.map((t,i)=>{
   const col=(i>>1)%across*n,row=Math.floor((i>>1)/across)*n,flip=i%2,[a,b,c]=t.map(k=>next.v[k]),facing=normal(next.v,t),m=n-3,along=(x,y)=>flip?[n-1-x,n-1-y]:[x,y];
   for(let y=0;y<n;y++)for(let x=0;x<n-y;x++){
    if(flip&&x+y===n-1)continue;
    let u=Math.max(0,Math.min(1,(x-.0)/m)),w=Math.max(0,Math.min(1,y/m));if(u+w>1){const s=u+w;u/=s;w/=s}
-   const p=[0,1,2].map(k=>a[k]+u*(b[k]-a[k])+w*(c[k]-a[k])),near=i=>dot(side[i],facing)>.2;let hit=find(p,4*unit,near);if(hit.face<0)hit=find(p,12*unit);
+   const p=[0,1,2].map(k=>a[k]+u*(b[k]-a[k])+w*(c[k]-a[k])),near=i=>turn*dot(side[i],facing)>.2;let hit=find.walk(p,near,.4*unit)||find(p,4*unit,near);if(hit.face<0)hit=find(p,12*unit);
    const color=hit.face<0?null:surfaceColor(surfaces,hit.face,[1-hit.u-hit.w,hit.u,hit.w]),[px,py]=along(x,y),o=4*((row+py)*size+col+px);
    if(color)for(let k=0;k<3;k++)data[o+k]=color[k];else data.fill(200,o,o+3);
   }

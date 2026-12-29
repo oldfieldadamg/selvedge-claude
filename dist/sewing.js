@@ -73,6 +73,7 @@ function collectParts(model,plan,options,report){
  const details=dressSurface(body,plan,areaOf(body,[...body.f.keys()]),others(host));
  closeHoles(body,mirrored);
  report('Finding limbs and neck…');
+ body.soft=!!model.soft;
  const split=splitParts(body,mirrored,details);
  parts.push({role:'body',surface:split.body,mirrored,neck:!!split.neck});
  for(const p of split.parts)parts.push({role:'limb',surface:p,mirrored:p.limb.middle,pair:mirrored&&!p.limb.middle,socket:p.socket});
@@ -111,7 +112,8 @@ function nameParts(plan,front,face=false){
   if(p.role!=='limb'){p.name=used('Add-on');continue}
   if(!side){p.name=used('Part');continue}
   const edge=average(boundaryEdges(p.surface).flat().map(k=>p.surface.v[k]).concat(p.surface.limb?[]:p.surface.v));
-  const high=plan.parts[0].neck&&headed(body,body.f.map((_,i)=>i).filter(i=>body.tag[i]===p.socket));
+  // Ears sit near the top. A doll's arms start lower, even when its neck was found at the waist.
+  const high=edge[2]-ground>.68*(Math.max(...plan.parts.flatMap(p=>p.surface.v.map(q=>q[2])))-ground)&&plan.parts[0].neck&&headed(body,body.f.map((_,i)=>i).filter(i=>body.tag[i]===p.socket));
   // Whatever hangs down to the ground is a leg, however high it is attached.
   const low=Math.min(...p.surface.v.map(q=>q[2])),stands=low<ground+.06*tall&&edge[2]-low>.2*tall&&average(p.surface.v)[2]<edge[2];
   p.name=used(stands||!high&&edge[2]<middle[2]-.2*tall?'Leg':high?(face?'Ear':'Side part'):'Arm');
@@ -119,7 +121,7 @@ function nameParts(plan,front,face=false){
  }
  if(legs.length===2){legs.sort((a,b)=>b.y-a.y);legs[0].p.name='Front leg';legs[1].p.name='Back leg'}
 }
-const headed=(s,faces)=>!!s.zone&&faces.length>0&&areaOf(s,faces.filter(i=>s.zone[i]))>.5*areaOf(s,faces);
+const headed=(s,faces)=>!!s.zone&&faces.length>0&&areaOf(s,faces.filter(i=>s.zone[i]===1))>.5*areaOf(s,faces);
 function namePiece(part,faces,front,face){
  const s=part.surface,n=[0,0,0];let area=0;
  for(const i of faces){const [a,b,c]=s.f[i].map(k=>s.v[k]),x=cross(sub(b,a),sub(c,a));area+=len(x);for(let k=0;k<3;k++)n[k]+=x[k]}
@@ -133,6 +135,12 @@ function namePiece(part,faces,front,face){
 }
 
 // ---- Pieces and seams -----------------------------------------------------
+// The far side of an add-on is hidden, so a second color there is not worth a seam.
+function mainCloth(s){
+ const area=new Map();s.f.forEach((_,i)=>area.set(s.label[i],(area.get(s.label[i])||0)+triangleArea(s,i)));
+ const [[main,most]]=[...area].sort((a,b)=>b[1]-a[1]),all=[...area.values()].reduce((a,b)=>a+b,0);
+ if(most>.6*all)s.label.fill(main);
+}
 function draftPart(plan,index,front){
  const part=plan.parts[index],s=part.surface,edges=edgeFaces(s),labels=[...new Set(s.panel)],context=part.context,drafts=[];
  if(part.flat){
@@ -209,7 +217,7 @@ function matchLengths(part,drafts,sharp){
     links.push([a,b,Math.hypot(d.own.u[a]-d.own.u[b],d.own.v[a]-d.own.v[b])*grow/span,8]);
    }
    const next=flattenPanel(piece,{rounds:18,stiff:16,fold,start:flat,scale:d.scale,links});
-   if(next&&next.flips<=flat.flips+.002)d.assessed.flat=next;
+   if(next&&next.flips<=flat.flips+.002)d.assessed.flat=combEdge(next);
   }
  }
  for(const d of drafts)d.runs=traceRuns(part,d.assessed,d.roles,sharp,true);
@@ -393,7 +401,7 @@ function orderWork(plan,front){
 }
 // Both sides of the model, for the picture.
 function displayMesh(plan){
- const out={v:[],f:[],piece:[],side:[],part:[],src:[],bc:[],fabric:[],detail:[],strain:[],trim:[],centers:[],folds:[],darts:[]};
+ const out={v:[],f:[],piece:[],side:[],part:[],src:[],bc:[],fabric:[],detail:[],strain:[],trim:[],centers:[],folds:[],darts:[],sewn:plan.sewn?[]:null};
  plan.parts.forEach((part,index)=>{
   const s=part.surface,piece=new Int32Array(s.f.length).fill(-1),strain=new Float32Array(s.f.length);
   for(const q of plan.pieces)if(q.part===index)q.faces.forEach((i,n)=>{piece[i]=q.id;strain[i]=q.assessed.flat.strain[n]});
@@ -403,6 +411,7 @@ function displayMesh(plan){
    const base=out.v.length,group=out.centers.length;
    out.centers.push({part:index,center:part.pair?[m*c[0],c[1],c[2]]:[part.mirrored?0:c[0],c[1],c[2]]});
    for(const p of s.v)out.v.push([m*p[0],p[1],p[2]]);
+   if(out.sewn)for(const p of part.sewn||s.v)out.sewn.push([m*p[0],p[1],p[2]]);
    for(const e of folds)out.folds.push(e.map(k=>k+base));
    for(const e of darts)out.darts.push(e.map(k=>k+base));
    s.f.forEach((t,i)=>{
@@ -415,7 +424,7 @@ function displayMesh(plan){
  // Claws, teeth and other small solids ride along with the part that holds them.
  for(const {s,middle,group,part} of plan.trimMeshes||[])for(const m of middle||plan.mirror.axis<0?[1]:[1,-1]){
   const base=out.v.length,side=out.centers.findIndex((c,i)=>c.part===part&&(!plan.parts[part].pair||(m>0?i:i-1)===out.centers.findIndex(c=>c.part===part)));
-  for(const p of s.v)out.v.push([m*p[0],p[1],p[2]]);
+  for(const p of s.v){out.v.push([m*p[0],p[1],p[2]]);out.sewn?.push([m*p[0],p[1],p[2]])}
   s.f.forEach((t,i)=>{
    const order=m>0?[0,1,2]:[0,2,1];
    out.f.push(order.map(k=>t[k]+base));out.bc.push(order.map(k=>s.bc[i][k]));
@@ -432,12 +441,14 @@ function buildPlan(model,options={},report=()=>{}){
  // The face marks show which way the figure looks; glTF figures look along -y here.
  const body=parts[0].surface,faceMarks=plan.details.filter(d=>!d.line);let lean=0;
  for(const d of faceMarks.slice(0,40))lean+=d.area*(d.center[1]-average(body.v)[1])*(parts[0].neck?1:.5);
- const front=lean>0&&!model.rigged&&!model.up?1:-1;
+ const front=model.front||(lean>0&&!model.rigged&&!model.up?1:-1);
  plan.front=front;
  nameParts(plan,front);
  parts.forEach((part,i)=>{
   report('Shaping panels: '+part.name.toLowerCase()+' ('+(i+1)+' of '+parts.length+')…');
-  part.context=panelPart(part.surface,part.role==='shell'?false:part.mirrored,part.role==='shell'?Math.max(.2,plan.fit):plan.fit,id=>!plan.details[id].line&&!plan.details[id].faint,id=>!plan.details[id].faint);
+  // A button, a pit or a nose is small: two halves will do, even if they pucker a little.
+  if(part.role==='shell'&&!part.flat&&!part.surface.zone){part.surface.small=true;mainCloth(part.surface);const two=simplestCut(part.surface,part.mirrored,.3);if(two){part.surface.zone=two;part.surface.simple=true}}
+  part.context=panelPart(part.surface,part.role==='shell'&&!part.surface.simple?false:part.mirrored,part.role==='shell'?Math.max(.2,plan.fit):plan.fit,id=>!plan.details[id].line&&!plan.details[id].faint,id=>!plan.details[id].faint);
  });
  report('Drawing pieces and matching seams…');
  parts.forEach((_,i)=>draftPart(plan,i,front));
@@ -462,6 +473,8 @@ function buildPlan(model,options={},report=()=>{}){
  for(const p of plan.pieces)for(const r of p.runs)if(r.type==='seam')addNotches(r);
  for(const p of plan.pieces){p.shape=drawPiece(p);p.shape.clear=clearCircle(p.shape.outline);p.shape.label=clearCircle(p.shape.outline,p.shape.marks.flatMap(m=>m.loops));if(p.shape.label.r<.55*p.shape.clear.r)p.shape.label=p.shape.clear;p.key='p'+(++plannedPieces)}
  checkOutlines(plan);
+ report('Sewing it together on screen…');
+ plan.sewn=typeof sewUp==='function'?sewUp(plan):null;
  return publishPlan(plan);
 }
 // Where a part sits on the very edge of a piece its outline can land beside the
@@ -486,9 +499,9 @@ function publishPlan(plan){
  if(plan.mirror.axis<0)plan.notes.push({level:'info',text:'The model is not symmetric, so left and right pieces are drafted separately.'});
  if(plan.hidden)plan.notes.push({level:'info',text:plan.hidden+' hidden inner '+(plan.hidden>1?'meshes were':'mesh was')+' left out.'});
  return {
-  fit:plan.fit,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
+  fit:plan.fit,sewn:plan.sewn||null,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
   palette:plan.palette.map(p=>({hex:hexColor(p.rgb),word:colorName(p.rgb)})),
-  parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,flat:!!p.flat,mirrored:!!p.mirrored,host:p.hostPiece??null})),
+  parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,flat:!!p.flat,mirrored:!!p.mirrored,host:p.hostPiece??null,off:p.off,fill:p.fill})),
   details:plan.details.map(d=>({id:d.id,used:!!d.used,line:d.line,cavity:d.cavity,kind:d.kind||'marking',under:!!d.under,wide:d.wide||0,flat:d.flat||0,edge:d.edge||0,layers:d.layers||[],colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
   seams:plan.seams.filter(s=>s.id).map(s=>({id:s.id,part:s.part,sides:s.sides,solid:s.solid,gap:!!s.gap})).sort((a,b)=>a.id-b.id),
   pieces:plan.pieces.map(p=>({id:p.id,letter:p.letter,name:p.name,part:p.part,fabric:fabricOf(p.fabric),copies:p.copies,fold:p.fold,both:p.both,key:p.key,width:Number.isFinite(p.width)?p.width:null,peak:p.peak,rms:p.rms,area:p.area*(p.fold?2:1),shape:p.shape})),

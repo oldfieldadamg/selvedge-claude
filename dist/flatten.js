@@ -168,7 +168,9 @@ function flattenPanel(s,options={}){
  const A=sparse(n,weights),bu=new Float64Array(n),bv=new Float64Array(n),onFold=new Uint8Array(n);
  if(fold)for(let k=0;k<=straight&&k<loop.length;k++)onFold[loop[k]]=1;
  const shift=1e-4,order=narrowOrder(A),solveV=factorGraph(A,shift,null,order),solveU=fold?factorGraph(A,shift,onFold,order):solveV;
+ const wasU=new Float64Array(n),wasV=new Float64Array(n);
  for(let r=0;r<rounds;r++){
+  wasU.set(u);wasV.set(v);
   for(let i=0;i<n;i++){bu[i]=shift*u[i];bv[i]=shift*v[i]}
   for(let i=0;i<m;i++){
    const t=s.f[i];let c=0,d=0;
@@ -189,6 +191,9 @@ function flattenPanel(s,options={}){
    bu[b]+=h*x;bu[a]-=h*x;bv[b]+=h*y;bv[a]-=h*y;
   }
   solveU(bu,u);solveV(bv,v);
+  // Further rounds change nothing once the piece lies still.
+  let moved=0;for(let i=0;i<n;i++)moved=Math.max(moved,Math.abs(u[i]-wasU[i]),Math.abs(v[i]-wasV[i]));
+  if(moved<.015)break;
  }
  return {u,v,loop,straight,...strainOf(s,u,v,rest,area),area:total};
 }
@@ -241,17 +246,20 @@ function roundSurface(s,radius,mirrored){
 // Rounding would shrink a leg thinner than its own radius to a thread. Tubes a
 // quarter as long as the model get a smaller radius; short ones, such as fingers
 // and bills, are still rounded off.
-function gentleRadius(s,radius){
+function gentleRadius(s,radius,mirrored=false){
  const n=s.v.length,shell=coarsenSurface(subSurface(s,[...s.f.keys()]),2.2),around=vertexFaces(s),near=neighborLists(s),limit=2.1*radius,thick=new Float64Array(n).fill(Infinity);
  // Triangles near a point are looked up in a grid of cells.
  const cell=limit,grid=new Map(),slot=(x,y,z)=>(x+512)*1048576+(y+512)*1024+z+512;
- for(const t of shell.f){
-  const [a,b,c]=t.map(k=>shell.v[k]),one={a,u:sub(b,a),w:sub(c,a)},from=[0,1,2].map(k=>Math.floor(Math.min(a[k],b[k],c[k])/cell)),to=[0,1,2].map(k=>Math.floor(Math.max(a[k],b[k],c[k])/cell));
+ // Half a model is as thick as the whole one, so the other half counts as well.
+ const other=mirrored?shell.v.map(([x,y,z])=>[-x,y,z]):null;
+ for(const side of other?[shell.v,other]:[shell.v])for(const t of shell.f){
+  const [a,b,c]=t.map(k=>side[k]),one={a,u:sub(b,a),w:sub(c,a)},from=[0,1,2].map(k=>Math.floor(Math.min(a[k],b[k],c[k])/cell)),to=[0,1,2].map(k=>Math.floor(Math.max(a[k],b[k],c[k])/cell));
   for(let x=from[0];x<=to[0];x++)for(let y=from[1];y<=to[1];y++)for(let z=from[2];z<=to[2];z++){const k=slot(x,y,z);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(one)}
  }
  for(let i=0;i<n;i++){
   const o=s.v[i],d=[0,0,0];
   for(const j of around[i]){const [a,b,c]=s.f[j].map(k=>s.v[k]),x=cross(sub(b,a),sub(c,a));for(let k=0;k<3;k++)d[k]-=x[k]}
+  if(mirrored&&o[0]===0)d[0]=0;
   const l=len(d)||1;for(let k=0;k<3;k++)d[k]/=l;
   const far=[0,1,2].map(k=>o[k]+limit*d[k]),from=[0,1,2].map(k=>Math.floor(Math.min(o[k],far[k])/cell)),to=[0,1,2].map(k=>Math.floor(Math.max(o[k],far[k])/cell));let best=limit;
   for(let x=from[0];x<=to[0];x++)for(let y=from[1];y<=to[1];y++)for(let z=from[2];z<=to[2];z++)for(const {a,u,w} of grid.get(slot(x,y,z))||[]){
@@ -262,6 +270,9 @@ function gentleRadius(s,radius){
   }
   if(best<limit)thick[i]=best;
  }
+ // A re-moulded model has lost its small detail already. What is thin there is
+ // an ear, a fin or a leg, and it keeps its size.
+ if(s.soft&&!s.limb){const out=Array.from(thick,t=>Math.min(radius,.22*t));return out.some(r=>r<radius)?Array.from(diffuse(s,out,2,near)):radius}
  const out=new Array(n).fill(radius),seen=new Uint8Array(n);let changed=false;
  for(let seed=0;seed<n;seed++){
   if(seen[seed]||thick[seed]===Infinity)continue;
@@ -278,15 +289,18 @@ function gentleRadius(s,radius){
  return changed?Array.from(diffuse(s,out,2,near)):radius;
 }
 // Places where a flat outline runs over itself. Such a piece cannot be cut out.
-function outlineKnots(u,v,loop){
+// Loops shorter than `slack` are roughness of the cut edge, not a tangle.
+function outlineKnots(u,v,loop,slack=0){
  const n=loop.length;let count=0;
+ const run=new Float64Array(n+1);for(let i=0;i<n;i++){const a=loop[i],b=loop[(i+1)%n];run[i+1]=run[i]+Math.hypot(u[a]-u[b],v[a]-v[b])}
+ const small=(i,j)=>{const d=run[j]-run[i+1];return Math.min(d,run[n]-run[j+1]+run[i])<slack};
  for(let i=0;i<n;i++){
   const a=loop[i],b=loop[(i+1)%n],ax=u[a],ay=v[a],bx=u[b],by=v[b],x0=Math.min(ax,bx),x1=Math.max(ax,bx),y0=Math.min(ay,by),y1=Math.max(ay,by);
   for(let j=i+2;j<n;j++){
    if(!i&&j===n-1)continue;
    const c=loop[j],d=loop[(j+1)%n],cx=u[c],cy=v[c],dx=u[d],dy=v[d];
    if(cx<x0&&dx<x0||cx>x1&&dx>x1||cy<y0&&dy<y0||cy>y1&&dy>y1)continue;
-   if(((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))*((bx-ax)*(dy-ay)-(by-ay)*(dx-ax))<0&&((dx-cx)*(ay-cy)-(dy-cy)*(ax-cx))*((dx-cx)*(by-cy)-(dy-cy)*(bx-cx))<0)count++;
+   if(((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))*((bx-ax)*(dy-ay)-(by-ay)*(dx-ax))<0&&((dx-cx)*(ay-cy)-(dy-cy)*(ax-cx))*((dx-cx)*(by-cy)-(dy-cy)*(bx-cx))<0&&!(slack&&small(i,j)))count++;
   }
  }
  return count;
@@ -319,7 +333,25 @@ function untangle(piece,flat,fold){
   const knots=outlineKnots(next.u,next.v,next.loop);
   if(knots<count){best=next;count=knots}
  }
- return best;
+ return combEdge(best);
+}
+// Where the edge makes a tiny loop, a few stitches long, its points are laid back
+// in line between the two that lead in and out. Points on the fold stay there.
+function combEdge(flat,most=8){
+ const {loop,straight}=flat,n=loop.length,u=Float64Array.from(flat.u),v=Float64Array.from(flat.v),turn=(a,b,c)=>(u[b]-u[a])*(v[c]-v[a])-(v[b]-v[a])*(u[c]-u[a]),fixed=i=>straight>0&&i<=straight;let changed=false;
+ for(let round=0;round<6;round++){
+  let hit=false;
+  for(let i=0;i<n;i++)for(let span=2;span<=12&&span<n/3;span++){
+   const a=loop[i],b=loop[(i+1)%n],c=loop[(i+span)%n],d=loop[(i+span+1)%n];
+   if(!(turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0))continue;
+   let long=0,held=false;for(let k=1;k<=span;k++){const p=loop[(i+k)%n],q=loop[(i+k+1)%n];if(k<span)long+=Math.hypot(u[p]-u[q],v[p]-v[q]);if(fixed((i+k)%n))held=true}
+   if(long>most||held)continue;
+   for(let k=1;k<=span;k++){const p=loop[(i+k)%n],t=k/(span+1);u[p]=u[a]+t*(u[d]-u[a]);v[p]=v[a]+t*(v[d]-v[a])}
+   hit=changed=true;
+  }
+  if(!hit)break;
+ }
+ return changed?{...flat,u,v}:flat;
 }
 function insideLoop(x,y,loop){
  let odd=false;

@@ -28,6 +28,46 @@ function readSTL(bytes){
  }
  return mesh.finish();
 }
+// Colors in an OBJ come from a material file, from a picture chosen with it, or
+// from numbers behind each corner. `images` maps file names to pixels.
+function readMTL(text){
+ const list=new Map();let m=null;
+ for(const line of text.split(/\r?\n/)){
+  const [,tag,rest]=line.trim().match(/^(\S+)\s+(.*)$/)||[];
+  if(tag==='newmtl')list.set(rest.trim(),m={color:[255,255,255],map:null});
+  else if(m&&tag==='Kd'){const c=rest.trim().split(/\s+/).map(Number);if(c.length>2&&c.every(Number.isFinite))m.color=c.slice(0,3).map(x=>Math.round(255*Math.max(0,Math.min(1,x))**(1/2.2)))}
+  // Options such as "-s 1 1 1" stand before the file name.
+  else if(m&&/^map_Kd$/i.test(tag||''))m.map=rest.replace(/^(-\w+(\s+[-\d.]+|\s+on|\s+off)*\s+)*/,'').trim().split(/[\\/]/).pop();
+ }
+ return list;
+}
+function readOBJ(text,{materials=new Map(),images=new Map()}={}){
+ const v=[],vt=[],tint=[],mesh=triangleBuilder(),surfaces=[],only=images.size===1?[...images.values()][0]:null;let current=null,colored=false;
+ for(const line of text.split(/\r?\n/)){
+  const w=line.split('#')[0].trim().split(/\s+/),tag=w.shift();
+  if(tag==='v'){
+   const p=w.map(Number);if(p.length<3||!p.slice(0,3).every(Number.isFinite))throw Error('A corner in this OBJ has no valid position.');
+   v.push(p.slice(0,3));tint.push(p.length>=6&&p.slice(3,6).every(Number.isFinite)?p.slice(3,6):null);
+  }else if(tag==='vt')vt.push(w.slice(0,2).map(Number));
+  else if(tag==='usemtl')current=materials.get(line.trim().replace(/^usemtl\s+/,''))||null;
+  else if(tag==='f'){
+   const ids=w.map(t=>{const [a,b]=t.split('/').map(Number);return [a<0?v.length+a:a-1,b?(b<0?vt.length+b:b-1):-1]});
+   if(ids.length<3||ids.some(([a])=>!v[a]))throw Error('A face in this OBJ points to a missing corner.');
+   const image=current?.map&&images.get(current.map.toLowerCase())||(!current?.map?null:only)||(!current?only:null);
+   for(let j=1;j+1<ids.length;j++){
+    const three=[ids[0],ids[j],ids[j+1]],coords=image&&three.every(([,b])=>vt[b])?three.map(([,b])=>[vt[b][0],1-vt[b][1]]):null,own=three.map(([a])=>tint[a]);
+    let surface=null;
+    if(coords)surface={image,coords,color:[255,255,255]};
+    else if(own.every(Boolean)){const k=Math.max(...own.flat())>1?1:255;surface={color:average(own).map(x=>Math.round(k*x))}}
+    else if(current&&!current.map)surface={color:current.color};
+    if(surface)colored=true;
+    surfaces.push(surface);mesh.add(three.map(([a])=>v[a]));
+   }
+  }
+ }
+ const model=mesh.finish(),split=separateSheets(model);
+ return {...model,...(colored?{surfaces}:{}),warnings:split?[split+' edges shared by more than two faces were split for pattern editing.']:[]};
+}
 function unpackGLB(bytes){
  const v=new DataView(bytes);
  if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==bytes.byteLength)throw Error('It isn’t a complete GLB file (glTF 2.0).');
@@ -199,17 +239,30 @@ function separateSheets(model){
  model.v=verts;
  return shared.length;
 }
+// Triangles without any area carry no shape. Scans and exports often hold a few.
+function dropFlat(model){
+ let most=0;for(let k=0;k<3;k++){let lo=Infinity,hi=-Infinity;for(const p of model.v){if(p[k]<lo)lo=p[k];if(p[k]>hi)hi=p[k]}most=Math.max(most,hi-lo)}
+ const keep=model.f.map((_,i)=>i).filter(i=>{const [a,b,c]=model.f[i].map(k=>model.v[k]);return len(cross(sub(b,a),sub(c,a)))>1e-10*most*most});
+ if(keep.length===model.f.length)return model;
+ if(!keep.length)throw Error('This model has no surface.');
+ return {...model,f:keep.map(i=>model.f[i]),surfaces:model.surfaces&&keep.map(i=>model.surfaces[i])};
+}
 async function importModel(files,report=()=>{}){
  const models=files.filter(f=>/\.(obj|stl|glb|gltf)$/i.test(f.name));
  if(models.length!==1)throw Error('Select one model, plus any glTF buffer files.');
  if(files.reduce((n,f)=>n+f.size,0)>32e6)throw Error('Select files totalling less than 32 MB.');
  const file=models[0],ext=file.name.split('.').pop().toLowerCase();
  let model;
- if(ext==='obj')model=parseOBJ(await file.text());
+ if(ext==='obj'){
+  const materials=new Map(),images=new Map();
+  for(const f of files)if(/\.mtl$/i.test(f.name))for(const [k,m] of readMTL(await f.text()))materials.set(k,m);
+  for(const f of files)if(/\.(png|jpe?g|webp)$/i.test(f.name))images.set(f.name.toLowerCase(),await imagePixels(f));
+  model=readOBJ(await file.text(),{materials,images});
+ }
  else if(ext==='stl')model=readSTL(await file.arrayBuffer());
  else{const {json,bin}=ext==='glb'?unpackGLB(await file.arrayBuffer()):{json:JSON.parse(await file.text())};model=await readGLTF(json,bin,files)}
  if(model.f.length>MODEL_LIMIT){report('Simplifying '+model.f.length.toLocaleString('en-US')+' triangles…');await new Promise(r=>setTimeout(r,40));model=reduceModel(model)}
- meshData(model);return {model,name:file.name};
+ model=dropFlat(model);model.format=ext;meshData(model);return {model,name:file.name};
 }
 
 async function texturePixels(image,json,buffers,files){
@@ -224,6 +277,9 @@ async function texturePixels(image,json,buffers,files){
   blob=files.find(file=>file.name===name);
   if(!blob)throw Error('Select '+name+' with the glTF to display its texture.');
  }
+ return imagePixels(blob);
+}
+async function imagePixels(blob){
  const url=URL.createObjectURL(blob);
  try{
   const img=new Image();img.src=url;await img.decode();

@@ -1,7 +1,7 @@
 // Sewing plan screen: one analysis per model, then views, fabric choices and
 // the pattern sheet respond at once.
 let planState=null,planWorker=null;
-const planViews=['fabric','pieces','fit','original'];
+const planViews=['fabric','pieces','sewn','fit','original'];
 const planPiece=(plan,settings,p)=>'<b>'+p.letter+'</b> '+escapeText(pieceName(plan,settings,p));
 function planReset(){planWorker?.terminate();planWorker=null;planState=null}
 function planYaw(){return planState?.plan?.front>0?-15:165}
@@ -12,17 +12,17 @@ function startPlan(){
  planWorker?.terminate();planWorker=null;
  const same=planState?.model===current?planState:null;
  const state=planState={model:current,id,text:'Reading the model…',selected:0,step:-1,colors:same?.named||{},details:{},draft:null};
- const input={v:current.v,f:current.f,surfaces:current.surfaces,rigged:current.rigged,mirrorAxis:current.mirrorAxis,up:up&&up!=='auto'?+up:current.up};
+ const input={v:current.v,f:current.f,surfaces:current.surfaces,rigged:current.rigged,mirrorAxis:current.mirrorAxis,format:current.format,warnings:current.warnings,up:up&&up!=='auto'?+up:current.up};
  const finish=plan=>{
   if(state!==planState)return;
   state.plan=plan;prepareView(state);listPlan(state);
   if(!same)el('homeView').onclick();else render();
  };
  const fail=text=>{if(state===planState){state.error=text;render()}};
- const here=()=>{state.text='Planning seams… the page may pause for up to a minute.';render();setTimeout(()=>{if(state!==planState)return;try{finish(buildPlan(input,options))}catch(error){fail(error.message)}},60)};
+ const here=()=>{state.text='Planning seams… the page may pause for up to a minute.';render();setTimeout(()=>{if(state!==planState)return;try{finish(planModel(input,options))}catch(error){fail(error.message)}},60)};
  if(typeof Worker==='undefined'||location.protocol==='file:'){setTimeout(here,0);return state}
  try{
-  planWorker=new Worker('planner-worker.js?v=plan4');
+  planWorker=new Worker('planner-worker.js?v=plan5');
   planWorker.onmessage=({data})=>{
    if(state!==planState)return;
    if(data.text){state.text=data.text;el('planStatus').textContent=data.text;if(typeof easyMode==='function'&&easyMode())render();return}
@@ -42,10 +42,12 @@ function prepareView(state){
  for(const [a,b] of mesh.darts)joined.delete(key(a,b));
  state.joined=joined;
  state.surfaces=mesh.src.map((s,i)=>{
-  const m=s<0?null:current.surfaces?.[s];
+  const m=s<0?null:state.plan.shape?.surfaces?.[s];
   return m?.image&&m.coords?{...m,coords:mesh.bc[i].map(b=>[0,1].map(k=>b[0]*m.coords[0][k]+b[1]*m.coords[1][k]+b[2]*m.coords[2][k]))}:m;
  });
- state.original={v:current.v.map(p=>frame.order.map((k,j)=>(p[k]-frame.center[k])*frame.scale*(j===1?frame.parity:1))),f:current.f};
+ const old=state.plan.turned;
+ state.original={v:old.v.map(p=>frame.order.map((k,j)=>(p[k]-frame.center[k])*frame.scale*(j===1?frame.parity:1))),f:old.f,surfaces:old.surfaces};
+ state.sewn=mesh.sewn?{...mesh,v:mesh.sewn}:mesh;
 }
 function spreadPlan(state,amount){
  const {mesh}=state.plan;
@@ -86,15 +88,15 @@ function drawPlan(){
  const settings=planSettings(state),{mesh}=plan,view=state.view||'fabric',chosen=plan.pieces[state.selected];
  for(const v of planViews)el(v+'View').setAttribute('aria-pressed',v===view);
  el('fitKey').hidden=view!=='fit';
- if(view==='original')paintModel(el('model'),state.original,state.original.f.map(()=>blank),{joined:new Set()},new Set(),+el('rotation').value,false,{...look,surfaces:current.surfaces});
+ if(view==='original')paintModel(el('model'),state.original,state.original.f.map(()=>blank),{joined:new Set()},new Set(),+el('rotation').value,false,{...look,surfaces:state.original.surfaces});
  else{
   const hex=plan.fabrics.map((_,i)=>fabricHex(plan,settings,i)),cloth=plan.pieces.map(p=>hex[p.fabric]);
   const marked=mesh.detail.map(d=>d>=0&&plan.details[d].used&&detailUse(plan,settings,d)!=='skip');
   const colors=mesh.piece.map((p,i)=>mesh.trim[i]>=0?plan.trims[mesh.trim[i]].color:view==='fit'?fitColor(mesh.strain[i]):p<0?blank:view==='pieces'?pieceTints[p%pieceTints.length]:marked[i]?plan.palette[plan.details[mesh.detail[i]].colors[0]]?.hex||cloth[p]:cloth[p]);
-  const surfaces=view==='fabric'?marked.map((on,i)=>on?state.surfaces[i]:null):null;
+  const surfaces=view==='fabric'||view==='sewn'?marked.map((on,i)=>on?state.surfaces[i]:null):null;
   const step=plan.steps[state.step],focus=new Set();
   mesh.piece.forEach((p,i)=>{if(step?.part!=null?plan.pieces[p]?.part===step.part:p===state.selected&&state.touched)focus.add(i)});
-  paintModel(el('model'),spreadPlan(state,+el('planSpread').value/100),colors,{joined:state.joined},new Set(),+el('rotation').value,false,
+  paintModel(el('model'),view==='sewn'?state.sewn:spreadPlan(state,+el('planSpread').value/100),colors,{joined:state.joined},new Set(),+el('rotation').value,false,
    {...look,hideEdges:false,surfaces,focus,pick:i=>pickPlanPiece(mesh.piece[i])});
  }
  const advice=sizeAdvice(plan,settings.size),templates=plan.pieces.length,cuts=plan.pieces.reduce((n,p)=>n+p.copies,0);
