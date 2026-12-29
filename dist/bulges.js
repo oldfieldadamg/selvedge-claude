@@ -70,7 +70,23 @@ function findBulges(s,mirrored,notes){
    }
   }
  }
- return found;
+ return found.filter(limb=>!limb.middle||!inProfile(s,limb));
+}
+// A back fin, a trunk or a tail on the center line shows its whole outline from
+// the side. Sewing patterns cut it in one with the side pieces, which saves
+// pieces and a seam all round. Flukes and beaks that spread sideways, and parts
+// in another color, are still made on their own and sewn on.
+const SPREAD=1.3;
+function inProfile(s,limb){
+ const own=s.f.map((t,i)=>t.every(k=>limb.field[k]<limb.x)?i:-1).filter(i=>i>=0),ids=[...new Set(own.flatMap(i=>s.f[i]))];if(ids.length<4)return false;
+ if(s.label){
+  const main=faces=>{const a=new Map();for(const i of faces)a.set(s.label[i],(a.get(s.label[i])||0)+triangleArea(s,i));return [...a].sort((p,q)=>q[1]-p[1])[0]?.[0]},on=new Set(own);
+  if(main(own)!==main(s.f.map((_,i)=>i).filter(i=>!on.has(i))))return false;
+ }
+ // Its height is measured across its length, as seen from the side.
+ const p=ids.map(k=>s.v[k]),c=average(p);let yy=0,yz=0,zz=0;for(const [,y,z] of p){yy+=(y-c[1])**2;yz+=(y-c[1])*(z-c[2]);zz+=(z-c[2])**2}
+ const t=.5*Math.atan2(2*yz,yy-zz),across=p.map(q=>-Math.sin(t)*(q[1]-c[1])+Math.cos(t)*(q[2]-c[2])),high=Math.max(...across)-Math.min(...across);
+ return 2*Math.max(...p.map(q=>q[0]))<SPREAD*high;
 }
 // Connected faces around the tip whose cover stays above a level.
 function limbPatch(s,cover,tip,level){

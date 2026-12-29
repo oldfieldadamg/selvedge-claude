@@ -12,3 +12,6 @@ assert.equal(unfold(m,1,new Set(r.joined)).panels.length,8);
 assert.equal(parseOBJ('v 0 0 0\\nv 1 0 0\\nv 0 1 0\\nf -3 -2 -1').f.length,1);
 assert.deepEqual(offset([[0,0],[100,0],[100,60],[0,60]],6),[[-6,-6],[106,-6],[106,66],[-6,66]]);
 assert(unfold(meshData(sphere()),50,new Set()).panels.length>1);`,{document,assert,paintModel(){}});
+// Every file shares one scope, so no two may define the same name.
+const owner=new Map(),shared=fs.readFileSync('dist/index.html','utf8').match(/src="[\w-]+\.js/g).map(x=>x.slice(5));
+for(const file of shared)for(const m of fs.readFileSync('dist/'+file,'utf8').matchAll(/^(?:async )?(?:function\*?|const|let|class) +([\w$]+)/gm)){assert(!owner.has(m[1])||owner.get(m[1])===file,m[1]+' is defined in both '+owner.get(m[1])+' and '+file);owner.set(m[1],file)}

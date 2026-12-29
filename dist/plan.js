@@ -625,6 +625,14 @@ function halveLimb(s,labels,context,tip,base){
    if(!best||cost<best.cost)best={cost,n,level,bad,end,top};
   }
  }
+ // The limb's own mirror plane makes both halves one paper piece. It wins unless
+ // another cut lies clearly flatter.
+ const even=total>350&&evenPlane(s,axis);
+ if(even){
+  const marks=sheets.flatMap(sheet=>{const trial={...sheet,v:sheet.v.slice()},{side}=cutSurface(trial,k=>dot(trial.v[k],even.n)-even.level);return [1,-1].map(half=>score(trial)(side.map((x,i)=>x===half?i:-1).filter(i=>i>=0)))});
+  const cost=Math.max(...marks)+.4*marks.reduce((p,x)=>p+x,0)/marks.length;
+  if(!marks.some(x=>x==null)&&(!best||best.bad||cost<Math.max(best.cost+.05,.2)))best={...even,cost};
+ }
  if(!best||best.bad)return false;
  const cut=(value,faces,add)=>{
   const old=labels.slice(),{origin,side}=cutSurface(s,value,faces);

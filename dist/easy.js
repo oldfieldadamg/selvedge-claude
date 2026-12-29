@@ -209,7 +209,7 @@ function sewScreen(){
  const text=s.text.map(t=>'<p>'+marked(t)+'</p>').join(''),ask=(s.words||[]).map(k=>'<button class="link" data-word="'+k+'">'+asked[k]+'</button>').join(''),asks=ask&&'<div class="eAsk">'+ask+'</div>',pic=s.pic?'<img src="'+s.pic.url+'" alt="Where it is on the plush">':'';
  let lead='',side='';
  if(s.kind==='cut'){
-  lead='<div>'+w.maps.map(m=>'<p style="margin:6px 0">'+'<b>'+escapeText(capital(m.word))+(m.pair?' (make 2)':'')+'</b>, front and back</p><div class="eMaps">'+m.views.map(tagged).join('')+'</div>').join('')+'</div>';
+  lead='<div>'+w.maps.map(m=>'<p style="margin:6px 0">'+'<b>'+escapeText(capital(m.word))+(m.pair?' (make '+m.make+')':'')+'</b>, front and back</p><div class="eMaps">'+m.views.map(tagged).join('')+'</div>').join('')+'</div>';
   side='<ol class="eNums">'+s.text.map(t=>'<li>'+marked(t)+'</li>').join('')+'</ol><div class="eThumbs">'+s.pieces.map(p=>'<label><input type="checkbox" data-tick="'+p.letter+'"'+(w.ticks[p.letter]?' checked':'')+'>'+p.svg+'<span><b>'+p.letter+'</b> · cut '+p.copies+'<br><span class="quiet">'+escapeText(p.cloth)+'</span></span></label>').join('')+'</div>'+asks;
  }else if(s.kind==='details'){
   side=text+'<ul class="eList">'+s.details.map(d=>'<li>'+d.icon.replace(' class="mark"','')+'<span><b>'+escapeText(d.tag+' '+d.name)+(d.count>1?' ×'+d.count:'')+'</b> on '+listed(d.on)+'. '+escapeText(d.text)+'</span></li>').join('')+s.trims.map(t=>'<li><i class="eDot" style="background:'+t.hex+'"></i><span>'+escapeText(t.text)+'</span></li>').join('')+'</ul>'+asks;

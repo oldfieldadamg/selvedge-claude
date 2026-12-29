@@ -29,6 +29,15 @@ function measureDetails(plan){
   d.layers=main.layers.map(l=>{const {wide,area}=measure(l.loops);return {color:l.color,wide,area}});
  }
 }
+// A toy that sits on a broad flat base. Stuffing rounds such a base out, as it
+// does in sewn toys, so the guide says how to keep it level.
+function restsFlat(plan){
+ const s=plan.parts[0].surface,low=Math.min(...plan.parts.flatMap(p=>p.surface.v.map(q=>q[2])));let flat=0,shadow=0;const on=[];
+ for(const t of s.f){const [a,b,c]=t.map(k=>s.v[k]),down=-cross(sub(b,a),sub(c,a))[2]/2;if(down<=0)continue;shadow+=down;if(t.every(k=>s.v[k][2]<low+3)){flat+=down;on.push(...t)}}
+ if(flat<.4*shadow)return false;
+ const wide=k=>{const x=on.map(i=>s.v[i][k]);return Math.max(...x)-Math.min(...x)};
+ return Math.min(wide(0),wide(1))>14;
+}
 // A face reads as a face by layout: a matching pair high up, and marks on the
 // center line below it. Names are guesses and only change wording and care.
 function nameDetails(plan){
@@ -90,8 +99,8 @@ function detailWork(plan,settings){
 const oneOrMore=(word,list)=>word+(list.length>1?'s ':' ')+list.join(', ');
 // A part without a better name is called after its cloth.
 function partName(plan,settings,i){
- const p=plan.parts[i];if(!/^Add-on/.test(p.name))return p.name;
- const word=k=>{const q=plan.pieces.filter(q=>q.part===k).sort((a,b)=>b.area*b.copies-a.area*a.copies)[0];return q&&clothWord(plan,settings,q.fabric)||'small'},mine=word(i),same=plan.parts.map((_,k)=>k).filter(k=>/^Add-on/.test(plan.parts[k].name)&&word(k)===mine);
+ const p=plan.parts[i];if(p.twin!=null)return partName(plan,settings,p.twin);if(!/^Add-on/.test(p.name))return p.name;
+ const word=k=>{const q=plan.pieces.filter(q=>q.part===k).sort((a,b)=>b.area*b.copies-a.area*a.copies)[0];return q&&clothWord(plan,settings,q.fabric)||'small'},mine=word(i),same=plan.parts.map((_,k)=>k).filter(k=>plan.parts[k].twin==null&&/^Add-on/.test(plan.parts[k].name)&&word(k)===mine);
  return mine[0].toUpperCase()+mine.slice(1)+' part'+(same.length>1?' '+(same.indexOf(i)+1):'');
 }
 const pieceName=(plan,settings,piece)=>piece.name.replace(/^Add-on( \d+)?(?= |$)/,()=>partName(plan,settings,piece.part));
@@ -108,19 +117,21 @@ function openLength(plan,settings,id){
  return plan.pieces[seam.sides[0].piece].shape.lines.filter(l=>l.seam===id&&l.gap).slice(0,2).reduce((t,l)=>{const [a,b]=openSpan(l,scale);return l.central||!t?t+(b-a)*l.length*scale:t},0);
 }
 const roughly=mm=>mm<100?(Math.round(mm/5)/2)+' cm':Math.round(mm/10)+' cm';
-function stepTitle(plan,settings,step){return (step.part?partName(plan,settings,step.part):step.title)+(step.pair?' (make 2, mirrored)':'')}
+function stepTitle(plan,settings,step){return (step.part?partName(plan,settings,step.part):step.title)+(step.pair?' (make '+plan.parts[step.part].make+(plan.parts[step.part].even?'':plan.parts[step.part].make>2?', half of them mirrored':', mirrored')+')':'')}
+// Legs made from the same paper are attached in one go.
+const attachOnce=(plan,list)=>list.filter(a=>plan.parts[a.part].twin==null).map(a=>{const all=list.filter(b=>b.part===a.part||plan.parts[b.part].twin===a.part);return {...a,all,outlined:all.every(b=>b.outlined),host:all.every(b=>b.host===a.host)?a.host:null}});
 function stepLines(plan,settings,step){
  if(step.details)return detailWork(plan,settings).concat(plan.details.some(d=>d.used)||plan.trims.length?[]:['Nothing to add at this size.']);
  if(step.text)return [step.text];
  const L=i=>plan.pieces[i].letter,low=i=>partName(plan,settings,i).toLowerCase();
- if(step.attach)return step.attach.map(a=>{
+ if(step.attach)return attachOnce(plan,step.attach).map(a=>{
   const p=plan.parts[a.part],each=p.pair?'each ':'the ',on=a.host!=null?'piece '+L(a.host):'the body';
   return p.role==='limb'?'Fold in the open edge of '+each+low(a.part)+' and ladder stitch it on '+(a.outlined?'over its dotted outline':'at its cross mark')+'.':'Ladder stitch '+each+low(a.part)+' to '+on+(a.outlined?', over its dotted outline.':', at its cross mark.');
  });
  return step.work.map(w=>{
   if(w.do==='darts')return 'Close the '+(w.pieces.length>1?'darts':'dart')+' in '+w.pieces.map(L).join(', ')+'.';
   if(w.do==='turn')return {base:'Leave the base open. Turn right side out and stuff.',baseLight:'Leave the base open. Turn right side out and stuff lightly.',light:'Turn right side out through the opening, stuff lightly and close it with ladder stitch.',firm:'Turn right side out through the opening, stuff firmly and close it with ladder stitch.'}[w.how];
-  const along=oneOrMore('seam',w.seams),say=w.do==='sew'?'Sew '+L(w.a)+' to '+L(w.b)+' along '+along:w.do==='close'?'Close '+along+' on the center line of '+L(w.a):'Sew the two '+L(w.a)+' pieces together, right sides facing, along '+along;
-  return (w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open in this one, where '+(w.seams.length>1?'seam '+w.open:'the seam')+' is marked in gold. ':'')+say+'.';
+  const along=oneOrMore('seam',w.seams),alike=w.do==='sew'&&L(w.a)===L(w.b),say=alike?'Take two '+L(w.a)+' pieces that mirror each other and sew them together, right sides facing, along '+along:w.do==='sew'?'Sew '+L(w.a)+' to '+L(w.b)+' along '+along:w.do==='close'?'Close '+along+' on the center line of '+L(w.a):'Sew the two '+L(w.a)+' pieces together, right sides facing, along '+along;
+  return (w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open in this one, where '+(w.seams.length>1?'seam '+w.open:'the seam')+' is marked in gold. ':'')+say+'.'+(w.twice?' Do it twice, once as a mirror image.':'');
  });
 }

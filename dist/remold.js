@@ -226,6 +226,44 @@ function gridSkin({d,o,dims:[nx,ny,nz],cell},half){
 function sidesDiffer(paint){let part=0,all=0;for(const [a,b,area] of paint){if(!a||!b)continue;all+=area;if(colorGap(labColor(a),labColor(b))>28)part+=area}return all?part/all:0}
 // Prepare a model for planning. Returns the model unchanged when it is made of
 // several separate shells, except that it is turned to face the planner.
+// Where two bits of skin barely touch, one edge can belong to four triangles.
+// Pair them so that each pair encloses its own stuffing, then give every fan of
+// triangles its own copy of the point they shared.
+function partTouching(s){
+ const edges=new Map();s.f.forEach((t,i)=>{for(let j=0;j<3;j++){const k=edgeId(t[j],t[(j+1)%3]);if(!edges.has(k))edges.set(k,[]);edges.get(k).push(i)}});
+ const crowded=[...edges].filter(([,l])=>l.length>2);if(!crowded.length)return;
+ const mates=new Map(),points=new Set();
+ for(const [k,l] of crowded){
+  const a=Math.floor(k/EDGE),b=k%EDGE,way=unit3(sub(s.v[b],s.v[a])),x=unit3(cross(way,Math.abs(way[2])<.8?[0,0,1]:[1,0,0])),y=cross(way,x);points.add(a).add(b);
+  // Around the edge, stuffing lies between a triangle that runs along it one way and the next that runs the other way.
+  const list=l.map(i=>{const t=s.f[i],d=sub(s.v[t.find(q=>q!==a&&q!==b)],s.v[a]);return {i,ahead:t[(t.indexOf(a)+1)%3]===b,at:Math.atan2(dot(d,y),dot(d,x))}}).sort((p,q)=>p.at-q.at),n=list.length,pairs=[];
+  for(let q=0;q<n;q++){const p=list[q],next=list[(q+1)%n];if(!p.ahead&&next.ahead)pairs.push([p.i,next.i])}
+  mates.set(k,pairs);
+ }
+ for(const p of points){
+  const mine=[];s.f.forEach((t,i)=>{if(t.includes(p))mine.push(i)});
+  const root=new Map(mine.map(i=>[i,i])),find=i=>{while(root.get(i)!==i)i=root.get(i);return i};
+  for(const i of mine)for(const q of s.f[i])if(q!==p){const k=edgeId(p,q);for(const [a,b] of mates.get(k)||(l=>l?.length===2?[l]:[])(edges.get(k)))if(root.has(a)&&root.has(b))root.set(find(a),find(b))}
+  const fans=[...new Set(mine.map(find))];
+  s.fans=[...(s.fans||[]),...fans.slice(1).map(r=>({p,faces:mine.filter(i=>find(i)===r)}))];
+ }
+ // Copy the points last, so that the edges above keep their names.
+ for(const {p,faces} of s.fans||[]){const copy=s.v.push(s.v[p].slice())-1;for(const i of faces)s.f[i]=s.f[i].map(k=>k===p?copy:k)}
+ delete s.fans;
+}
+// The open rim of a half skin lies on the mirror plane, and nothing else does.
+// An inner edge between two rim points would belong to four triangles once the
+// other half is added, so it gets a point of its own beside the plane.
+function trueMiddle(s){
+ const edges=new Map();s.f.forEach((t,i)=>{for(let j=0;j<3;j++){const k=edgeId(t[j],t[(j+1)%3]);if(!edges.has(k))edges.set(k,[]);edges.get(k).push(i)}});
+ const rim=new Set();for(const [k,l] of edges)if(l.length===1)rim.add(Math.floor(k/EDGE)).add(k%EDGE);
+ s.v.forEach((p,k)=>{if(rim.has(k))p[0]=0;else if(p[0]<.05)p[0]=.05});
+ for(const [k,l] of edges){
+  const a=Math.floor(k/EDGE),b=k%EDGE;if(l.length!==2||!rim.has(a)||!rim.has(b))continue;
+  const m=s.v.push(s.v[a].map((x,j)=>j?(x+s.v[b][j])/2:.05))-1;
+  for(const i of s.f.map((t,i)=>t.includes(a)&&t.includes(b)?i:-1).filter(i=>i>=0)){const t=s.f[i];s.f[i]=t.map(x=>x===b?m:x);s.f.push(t.map(x=>x===a?m:x))}
+ }
+}
 function remoldModel(model,{format=model.format||'',target=MODEL_TARGET,symmetric=true,soften=2,merge=false}={}){
  const {lo,size}=boundsOf(model.v),most=Math.max(...size);if(!(Math.min(...size)>.004*most))return model;
  const up=model.up??(model.rigged?2:format==='obj'?findUp(model.v,model.f):format==='stl'?findUp(model.v,model.f,2):2);
@@ -263,7 +301,7 @@ function remoldModel(model,{format=model.format||'',target=MODEL_TARGET,symmetri
   oneSolid(g);
  }
  const skin=gridSkin(g,even),slim=skin.f.length>(even?target/2:target)?collapseMesh(skin.v,skin.f,even?target/2:target):skin;
- if(even){const edges=new Map();for(const t of slim.f)for(let j=0;j<3;j++){const k=edgeId(t[j],t[(j+1)%3]);edges.set(k,(edges.get(k)||0)+1)}for(const [k,c] of edges)if(c===1){slim.v[Math.floor(k/EDGE)][0]=0;slim.v[k%EDGE][0]=0}for(const p of slim.v)if(p[0]<0)p[0]=0}
+ partTouching(slim);if(even)trueMiddle(slim);
  // Every new point knows where it came from on the original.
  const old={v:turned,f,surfaces},unit=1.5*Math.sqrt(shells[0]/f.length),from=q=>slim.v.map(([x,y,z])=>[q*x+shift(y,z),y,z]);
  let warnings=[...(model.warnings||[])],paint=null,v=slim.v,faces=slim.f;

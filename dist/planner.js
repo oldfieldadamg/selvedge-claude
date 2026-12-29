@@ -22,7 +22,7 @@ function startPlan(){
  const here=()=>{state.text='Planning seams… the page may pause for up to a minute.';render();setTimeout(()=>{if(state!==planState)return;try{finish(planModel(input,options))}catch(error){fail(error.message)}},60)};
  if(typeof Worker==='undefined'||location.protocol==='file:'){setTimeout(here,0);return state}
  try{
-  planWorker=new Worker('planner-worker.js?v=plan6');
+  planWorker=new Worker('planner-worker.js?v=plan7');
   planWorker.onmessage=({data})=>{
    if(state!==planState)return;
    if(data.text){state.text=data.text;el('planStatus').textContent=data.text;if(typeof easyMode==='function'&&easyMode())render();return}
@@ -92,21 +92,21 @@ function drawPlan(){
  else{
   const hex=plan.fabrics.map((_,i)=>fabricHex(plan,settings,i)),cloth=plan.pieces.map(p=>hex[p.fabric]);
   const marked=mesh.detail.map(d=>d>=0&&plan.details[d].used&&detailUse(plan,settings,d)!=='skip');
-  const colors=mesh.piece.map((p,i)=>mesh.trim[i]>=0?plan.trims[mesh.trim[i]].color:view==='fit'?fitColor(mesh.strain[i]):p<0?blank:view==='pieces'?pieceTints[p%pieceTints.length]:marked[i]?plan.palette[plan.details[mesh.detail[i]].colors[0]]?.hex||cloth[p]:cloth[p]);
+  const colors=mesh.piece.map((p,i)=>mesh.trim[i]>=0?plan.trims[mesh.trim[i]].color:view==='fit'?fitColor(mesh.strain[i]):p<0?blank:view==='pieces'?pieceTints[paperOf(plan,p)%pieceTints.length]:marked[i]?plan.palette[plan.details[mesh.detail[i]].colors[0]]?.hex||cloth[p]:cloth[p]);
   const surfaces=view==='fabric'||view==='sewn'?marked.map((on,i)=>on?state.surfaces[i]:null):null;
   const step=plan.steps[state.step],focus=new Set();
-  mesh.piece.forEach((p,i)=>{if(step?.part!=null?plan.pieces[p]?.part===step.part:p===state.selected&&state.touched)focus.add(i)});
+  mesh.piece.forEach((p,i)=>{const own=plan.pieces[p]?.part;if(step?.part!=null?own!=null&&(own===step.part||plan.parts[own].twin===step.part):paperOf(plan,p)===paperOf(plan,state.selected)&&state.touched)focus.add(i)});
   paintModel(el('model'),view==='sewn'?state.sewn:spreadPlan(state,+el('planSpread').value/100),colors,{joined:state.joined},new Set(),+el('rotation').value,false,
    {...look,hideEdges:false,surfaces,focus,pick:i=>pickPlanPiece(mesh.piece[i])});
  }
- const advice=sizeAdvice(plan,settings.size),templates=plan.pieces.length,cuts=plan.pieces.reduce((n,p)=>n+p.copies,0);
+ const advice=sizeAdvice(plan,settings.size),templates=paperPieces(plan).length,cuts=plan.pieces.reduce((n,p)=>n+p.copies,0);
  el('planStatus').textContent=templates+' pattern pieces, '+cuts+' to cut, from '+plan.fabrics.length+' fabric'+(plan.fabrics.length>1?'s':'')+(plan.mirror.axis<0?'':' · left and right match');
  el('planSize').hidden=!advice.small.length;
  el('planSizeText').textContent=advice.small.length?'At '+settings.size+' mm, '+(advice.small.length>6?advice.small.length+' pieces are':advice.small.length>1?'pieces '+advice.small.join(', ')+' are':'piece '+advice.small[0]+' is')+' narrower than 12 mm'+(advice.suggested>settings.size?' and hard to machine sew.':'. Sew '+(advice.small.length>1?'them':'it')+' by hand, or choose a larger finished size.'):'';
  el('planResize').hidden=advice.suggested<=settings.size;
  el('planResize').textContent='Use '+advice.suggested+' mm';state.suggested=advice.suggested;
- const mm=x=>(x*settings.size/100).toFixed(1),seams=[...new Set(chosen.shape.lines.filter(l=>l.seam).map(l=>l.seam))];
- el('planPiece').innerHTML=planPiece(plan,settings,chosen)+' · cut '+chosen.copies+(chosen.copies>1?' (mirrored pair)':'')+' in '+escapeText(fabricName(plan,chosen.fabric))+'<br>Sewn along seam'+(seams.length>1?'s ':' ')+seams.join(', ')+'. Cloth gives up to '+Math.round(100*chosen.peak)+'% at its tightest spot.';
+ const cutsOf=p=>cutTimes(plan,p.like!=null?plan.pieces[p.like]:p),mm=x=>(x*settings.size/100).toFixed(1),seams=[...new Set(chosen.shape.lines.filter(l=>l.seam).map(l=>l.seam))];
+ el('planPiece').innerHTML=planPiece(plan,settings,chosen)+' · cut '+cutsOf(chosen)+(cutsOf(chosen)>2?' (half of them mirrored)':cutsOf(chosen)>1?' (mirrored pair)':'')+' in '+escapeText(fabricName(plan,chosen.fabric))+'<br>Sewn along seam'+(seams.length>1?'s ':' ')+seams.join(', ')+'. Cloth gives up to '+Math.round(100*chosen.peak)+'% at its tightest spot.';
  const id=JSON.stringify(settings);
  if(state.draft!==id){
   state.draft=id;state.sheet=draftSheet(plan,settings);refreshDetails(state,settings);
@@ -114,7 +114,7 @@ function drawPlan(){
   el('planSeams').innerHTML='<tr><th>Seam</th><th>Pieces</th><th>Lengths, mm</th><th>Difference</th></tr>'+plan.seams.map(s=>{
    const [a,b]=s.sides,own=!b;return '<tr><td>'+s.id+'</td><td>'+plan.pieces[a.piece].letter+' + '+plan.pieces[(b||a).piece].letter+'</td><td>'+mm(a.length)+' / '+mm((b||a).length)+'</td><td>'+(own?'mirror copy':mm(Math.abs(a.length-b.length)))+'</td></tr>'}).join('');
  }
- el('preview').querySelectorAll?.('[data-piece]').forEach(g=>g.classList.toggle('chosen',!!state.touched&&+g.dataset.piece===state.selected));
+ el('preview').querySelectorAll?.('[data-piece]').forEach(g=>g.classList.toggle('chosen',!!state.touched&&+g.dataset.piece===paperOf(plan,state.selected)));
  const {sheet}=state,bad=sheet.sections.filter(s=>!s.fits),need=[Math.max(0,...sheet.sections.map(s=>s.wide)),Math.max(0,...sheet.sections.map(s=>s.used))];
  el('summary').innerHTML=sheet.sections.map(s=>escapeText(s.title.split(' · ').slice(0,2).join(' · '))+': '+settings.width+' × '+s.used+' mm').join('<br>');
  el('msg').textContent=bad.length?'These pieces need fabric of at least '+Math.max(need[0],settings.width)+' × '+need[1]+' mm. Change the fabric size or the finished size.':'';
@@ -144,7 +144,7 @@ function listPlan(state){
  el('planNotes').innerHTML=shown.map(n=>'<li class="'+n.level+'">'+escapeText(n.text)+'</li>').join('');
  el('planFabrics').innerHTML=plan.fabrics.map((f,i)=>'<label class="swatch"><input type="color" data-fabric="'+i+'" value="'+(state.colors[i]||f.hex)+'"> Fabric '+(i+1)+' · '+'<span data-word="'+i+'">'+(clothWord(plan,state,i)||'choose a color')+'</span></label>').join('');
  const used=plan.details.filter(d=>d.used),choice=(d,now)=>'<select data-detail="'+d.id+'" aria-label="'+detailName(d)+' '+detailTag(plan,d.id)+'">'+[['','Auto'],['applique','Appliqué'],['embroider','Embroider'],['skip','Leave out']].map(([v,t])=>'<option value="'+v+'"'+(v===now?' selected':'')+'>'+t+'</option>').join('')+'</select>';
- el('planDetails').innerHTML=used.map(d=>'<li>'+detailIcon(plan,d)+'<span><b>'+detailName(d)+(d.count>1?' ×'+d.count:'')+'</b> · '+detailTag(plan,d.id)+' on '+d.pieces.map(i=>plan.pieces[i].letter).join(', ')+'<small data-why="'+d.id+'"></small></span>'+choice(d,state.details[d.id]||'')+'</li>').join('')+
+ el('planDetails').innerHTML=used.map(d=>'<li>'+detailIcon(plan,d)+'<span><b>'+detailName(d)+(d.count>1?' ×'+d.count:'')+'</b> · '+detailTag(plan,d.id)+' on '+[...new Set(d.pieces.map(i=>plan.pieces[i].letter))].join(', ')+'<small data-why="'+d.id+'"></small></span>'+choice(d,state.details[d.id]||'')+'</li>').join('')+
   plan.trims.map(t=>'<li><svg class="mark" viewBox="-4 -4 8 8"><circle r="3" fill="'+t.color+'" stroke="#5b4a3a" stroke-width=".3"/></svg><span>'+escapeText(t.word)+' trim ×'+t.count+' on '+plan.pieces.filter(p=>t.pieces.includes(p.id)).map(p=>p.letter).join(', ')+'. Felt template on the sheet.</span></li>').join('');
  el('planSheet').innerHTML='<option value="all">All fabrics, one after another</option>'+plan.fabrics.map((f,i)=>'<option value="'+i+'">Fabric '+(i+1)+' only</option>').join('')+'<option value="trim">Appliqué and felt only</option>';
  el('planSteps').innerHTML=plan.steps.map((s,i)=>'<li><button data-step="'+i+'"></button><div data-work="'+i+'"></div></li>').join('');

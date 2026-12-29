@@ -72,9 +72,9 @@ function wordsPage(g){
  return [heading('Eight things to know first'),...rows];
 }
 function cutPages(g,step){
- const caption=m=>'**'+capital(m.word)+(m.pair?'** (make 2)':'**')+', front and back',view=(m,size,w)=>({h:size+8,at:(x,y)=>{const left=x+(w-2*size-3)/2;return photoAt(m.views[0],left,y,size,size)+photoAt(m.views[1],left+size+3,y,size,size)+(()=>{const t=caption(m).replace(/\*\*/g,'');return wordsAt(x+w/2,y+size+5,t,3.7,'sans',DARK,'middle')})()}});
+ const caption=m=>'**'+capital(m.word)+(m.pair?'** (make '+m.make+')':'**')+', front and back',view=(m,size,w)=>({h:size+8,at:(x,y)=>{const left=x+(w-2*size-3)/2;return photoAt(m.views[0],left,y,size,size)+photoAt(m.views[1],left+size+3,y,size,size)+(()=>{const t=caption(m).replace(/\*\*/g,'');return wordsAt(x+w/2,y+size+5,t,3.7,'sans',DARK,'middle')})()}});
  const main=g.maps.filter(m=>m.body),others=g.maps.filter(m=>!m.body),many=step.pieces.length>8,n=many?5:4,w=(COLUMN-(n-1)*3)/n,h=many?16:23,inset=many?17:21;
- const thumb=p=>({h:h+2,at:(x,y)=>tickAt(x,y+h/2-2.1)+fitSvg(p.svg,x+5.5,y,many?10:14,h)+wordsAt(x+inset,y+h/2-2.4,p.letter,4.2,'bold')+wordsAt(x+inset,y+h/2+1.6,'cut '+p.copies+(p.copies>1&&!many?' (left, right)':''),3.2)+wordsAt(x+inset,y+h/2+5.4,p.cloth,3.2,'sans',SOFT)}),cells=[];
+ const thumb=p=>({h:h+2,at:(x,y)=>tickAt(x,y+h/2-2.1)+fitSvg(p.svg,x+5.5,y,many?10:14,h)+wordsAt(x+inset,y+h/2-2.4,p.letter,4.2,'bold')+wordsAt(x+inset,y+h/2+1.6,'cut '+p.copies+(p.copies===2&&!many?' (left, right)':''),3.2)+wordsAt(x+inset,y+h/2+5.4,p.cloth,3.2,'sans',SOFT)}),cells=[];
  for(let i=0;i<step.pieces.length;i+=n)cells.push(columns(step.pieces.slice(i,i+n).map(thumb),[0,1,2,3,4].slice(0,n).map(k=>k*(w+3))));
  // The pictures shrink until the page holds everything.
  let blocks;
@@ -168,8 +168,9 @@ function patternSheets(plan,settings){
  const sheets=[],square={...measureSquare};let first=true;
  plan.fabrics.forEach((f,i)=>{
   const items=[],big=[];
-  for(const p of plan.pieces)if(p.fabric===i)for(let c=0;c<p.copies;c++){
-   const t={...drawTemplate(plan,p,settings,c%2===1),letter:p.letter};
+  for(const p of paperPieces(plan))if(p.fabric===i)for(let c=0,times=cutTimes(plan,p),each=times>2?times/2:0;c<(each?2:times);c++){
+   // Paper for many copies is printed once each way and used again.
+   const t={...drawTemplate(plan,p,{...settings,each},c%2===1),letter:p.letter};
    if(t.w<=COLUMN&&t.h<=PATTERN||t.h<=COLUMN&&t.w<=PATTERN)items.push(t);else big.push({...t,tag:c});
   }
   const word=capital(clothWord(plan,settings,i)||'fabric '+(i+1))+' fabric',hex=fabricHex(plan,settings,i),pages=fillPages(items);

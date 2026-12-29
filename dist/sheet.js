@@ -78,7 +78,7 @@ function drawTemplate(plan,piece,settings,mirrored){
   out.push('<path d="M'+num(x-r)+' '+num(y)+'h'+num(2*r)+'M'+num(x)+' '+num(y-r)+'v'+num(2*r)+'" stroke="#00796b" stroke-width=".4" fill="none"/>');
   if(s.attach!=null)out.push(textAt(x,y-r-.8,2.6,name,'fill="#00796b"'));
  }
- const halo='paint-order="stroke" stroke="#fff" stroke-width=".9" stroke-opacity=".85" fill="#173f35"',{r,at}=shape.label,copies=piece.copies,both=settings.pairs===false&&copies>1,role='Cut '+(both||settings.pairs===false?copies:1)+(both?', half of them mirrored':'')+(copies>1&&!both?(mirrored?' (right)':' (left)'):''),color=clothWord(plan,settings,piece.fabric)||'fabric '+(piece.fabric+1);
+ const halo='paint-order="stroke" stroke="#fff" stroke-width=".9" stroke-opacity=".85" fill="#173f35"',{r,at}=shape.label,copies=cutTimes(plan,piece.like!=null?plan.pieces[piece.like]:piece),both=settings.pairs===false&&copies>1,shared=copies>piece.copies,role=settings.each?'Cut '+settings.each+' like this':shared&&settings.pairs!==false?'Cut 1 of '+copies:'Cut '+(both||settings.pairs===false?copies:1)+(both?', half of them mirrored':'')+(copies>1&&!both?(mirrored?' (right)':' (left)'):''),color=clothWord(plan,settings,piece.fabric)||'fabric '+(piece.fabric+1);
  let caption='';
  if(r>=10.5){
   // Long names take two lines, so they stay clear of the seam numbers.
@@ -154,11 +154,12 @@ function draftSheet(plan,settings){
  plan.fabrics.forEach((f,i)=>{
   if(settings.fabric!=null&&settings.fabric!=='all'&&+settings.fabric!==i)return;
   const items=[];
-  for(const p of plan.pieces){
+  for(const p of paperPieces(plan)){
    if(p.fabric!==i)continue;
+   const times=cutTimes(plan,p);
    if(settings.pairs===false)items.push(drawTemplate(plan,p,settings,false));
-   else for(let c=0;c<p.copies;c++)items.push(drawTemplate(plan,p,settings,c%2===1));
-   count+=p.copies;
+   else for(let c=0;c<times;c++)items.push(drawTemplate(plan,p,settings,c%2===1));
+   count+=times;
   }
   section('Fabric '+(i+1)+' · '+(clothWord(plan,settings,i)||'choose a color')+' '+(settings.colors?.[i]||(f.unknown?'':f.hex)),items);
  });
@@ -169,7 +170,7 @@ function draftSheet(plan,settings){
 }
 // Sizes at which pieces become workable on a machine.
 function sizeAdvice(plan,size,least=12){
- const thin=plan.pieces.map(p=>({p,units:Math.min(p.width??Infinity,2*p.shape.clear.r)})).sort((a,b)=>a.units-b.units);
+ const thin=paperPieces(plan).map(p=>({p,units:Math.min(p.width??Infinity,2*p.shape.clear.r)})).sort((a,b)=>a.units-b.units);
  const small=thin.filter(t=>t.units*size/100<least).map(t=>t.p.letter),pick=thin[Math.min(thin.length-1,Math.floor(.2*thin.length))];
  return {small,suggested:Math.ceil(least/pick.units*10)*10};
 }

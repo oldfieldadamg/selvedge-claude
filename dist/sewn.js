@@ -105,9 +105,10 @@ function sewUp(plan,options){
  let sum=0,area=0;const far=[];
  plan.parts.forEach((part,index)=>{
   if(part.flat)return;
-  const own=plan.pieces.filter(p=>p.part===index),v=own.length?sewPart(part,own,options):null;if(!v)return;
-  part.sewn=v;
-  const s=part.surface,find=surfaceFinder(s.v,s.f,3),double=part.pair||part.mirrored?2:1,share=new Float64Array(v.length);
+  const own=plan.pieces.filter(p=>p.part===index),lead=part.follow&&plan.parts[part.twin].free,v=lead?lead.map(part.follow):own.length?sewPart(part,own,options):null;if(!v)return;
+  part.sewn=part.free=v;
+  // Likeness is judged by the limb as it was, before it was made even.
+  const s=part.surface,goal=part.goal||s,find=surfaceFinder(goal.v,goal.f,3),double=part.pair||part.mirrored?2:1,share=new Float64Array(v.length);
   s.f.forEach((t,i)=>{const a=triangleArea(s,i)/3;for(const k of t)share[k]+=a});
   let mine=0,most=0;v.forEach((p,i)=>{const d=Math.sqrt(find(p,30).d);mine+=share[i]*d;most+=share[i];far.push([d,double*share[i]])});
   part.off=mine/most;part.fill=enclosed(v,s.f)/enclosed(s.v,s.f);

@@ -368,7 +368,7 @@ function orderWork(plan,front){
  steps.push({title:'Cut and mark',text:'Trace every piece on the wrong side of its fabric with the nap arrow running the same way. Copy the notches, seam numbers and placement outlines.'});
  if(plan.details.some(d=>d.used)||plan.trims.length)steps.push({title:'Add the details while pieces are flat',details:true});
  const build=index=>{
-  const part=plan.parts[index],groups=groupsOf(index),work=[],darts=plan.pieces.filter(p=>p.part===index&&p.runs.some(r=>r.type==='dart')).map(p=>p.id);
+  const part=plan.parts[index],groups=groupsOf(index),work=[],darts=plan.pieces.filter(p=>p.part===index&&p.like==null&&p.runs.some(r=>r.type==='dart')).map(p=>p.id);
   if(darts.length)work.push({do:'darts',pieces:darts});
   // Colors within one half are joined first, then the halves.
   groups.sort((a,b)=>(a.a===a.b)-(b.a===b.b)||a.cross-b.cross||a.length-b.length);
@@ -389,11 +389,11 @@ function orderWork(plan,front){
   }
   if(best)best.seam.gap=best;
   for(const g of groups)g.seams.sort((x,y)=>y.solid-x.solid).forEach(seam=>{seam.id=++number});
-  for(const g of groups){const p=plan.pieces[g.a];work.push({do:g.a!==g.b?'sew':p.fold&&!part.flat?'close':'pair',a:g.a,b:g.b,seams:g.seams.map(x=>x.id),open:g===best?.g?best.seam.id:null})}
+  for(const g of groups){const p=plan.pieces[g.a];work.push({do:g.a!==g.b?'sew':p.fold&&!part.flat?'close':'pair',a:g.a,b:g.b,seams:g.seams.map(x=>x.id),open:g===best?.g?best.seam.id:null,...(g.seams.some(x=>x.twice)?{twice:true}:{})})}
   work.push({do:'turn',how:best?(part.role==='body'?'firm':'light'):part.flat?'baseLight':'base'});
   return work;
  };
- plan.parts.forEach((part,i)=>{if(i)steps.push({title:part.name,pair:!!part.pair,part:i,work:build(i)})});
+ plan.parts.forEach((part,i)=>{if(i&&!part.shared)steps.push({title:part.name,pair:!!part.pair,part:i,work:build(i)})});
  steps.push({title:plan.pieces.some(p=>/^Head/.test(p.name))?'Head and body':'Body',part:0,work:build(0)});
  const attach=plan.parts.map((p,i)=>({part:i,host:p.hostPiece??null,outlined:!!p.outlined})).filter(a=>a.part);
  if(attach.length)steps.push({title:'Attach',attach});
@@ -445,11 +445,17 @@ function buildPlan(model,options={},report=()=>{}){
  const front=model.front||(lean>0&&!model.rigged&&!model.up?1:-1);
  plan.front=front;
  nameParts(plan,front);
- parts.forEach((part,i)=>{
-  report('Shaping panels: '+part.name.toLowerCase()+' ('+(i+1)+' of '+parts.length+')…');
+ findTwins(parts);
+ const shape=part=>{
   // A button, a pit or a nose is small: two halves will do, even if they pucker a little.
   if(part.role==='shell'&&!part.flat&&!part.surface.zone){part.surface.small=true;mainCloth(part.surface);const two=simplestCut(part.surface,part.mirrored,.3);if(two){part.surface.zone=two;part.surface.simple=true}}
   part.context=panelPart(part.surface,part.role==='shell'&&!part.surface.simple?false:part.mirrored,part.role==='shell'?Math.max(.2,plan.fit):plan.fit,id=>!plan.details[id].line&&!plan.details[id].faint,id=>!plan.details[id].faint);
+  evenHalves(part);
+ };
+ parts.forEach((part,i)=>{
+  if(part.twin!=null)return;
+  report('Shaping panels: '+part.name.toLowerCase()+' ('+(i+1)+' of '+parts.length+')…');
+  shapeTwins(parts,i,shape);
  });
  report('Drawing pieces and matching seams…');
  parts.forEach((_,i)=>draftPart(plan,i,front));
@@ -457,19 +463,21 @@ function buildPlan(model,options={},report=()=>{}){
  // Letters follow the body first, then the limbs, largest first.
  plan.pieces.sort((a,b)=>a.part-b.part||b.area-a.area);
  const moved=new Map(plan.pieces.map((p,i)=>[p.id,i]));
- plan.pieces.forEach((p,i)=>{p.id=i;p.letter=letters(i)});
+ plan.pieces.forEach((p,i)=>{p.id=i});
  for(const s of plan.seams)for(const x of s.sides)x.piece=moved.get(x.piece);
  for(const p of plan.pieces)for(const k of p.sockets)k.part=parts.findIndex(q=>q.socket===k.tag);
- placeTrims(plan,trims);placeShells(plan);
- for(const p of plan.pieces)for(const m of p.marks){
+ placeTrims(plan,trims);placeShells(plan);shareTemplates(plan);
+ paperPieces(plan).forEach((p,i)=>{p.letter=letters(i)});for(const p of plan.pieces)if(p.like!=null)p.letter=plan.pieces[p.like].letter;
+ for(const p of paperPieces(plan))for(const m of p.marks){
   const d=plan.details[m.detail],spans=p.fold&&p.assessed.piece.f.some((t,i)=>parts[p.part].surface.ink[p.faces[i]]===m.detail&&t.some(k=>p.assessed.piece.v[k][0]===0));
-  d.used=true;(d.pieces||=[]).push(p.id);d.count=Math.max(d.count||0,spans?1:p.fold?2:p.copies);
+  d.used=true;(d.pieces||=[]).push(p.id);d.count=Math.max(d.count||0,spans?1:p.fold?2:cutTimes(plan,p));
  }
  measureDetails(plan);nameDetails(plan);
  const face=plan.details.some(d=>d.used&&d.kind==='eye'&&d.pieces.some(i=>plan.pieces[i].part===0&&plan.pieces[i].zone===1))||parts.some(q=>q.role==='limb'&&q.pair&&q.name.startsWith('Side part')),names=new Map(),seen=new Map();
- nameParts(plan,front,face);
- for(const p of plan.pieces){p.name=namePiece(parts[p.part],p.faces,front,face);names.set(p.name,(names.get(p.name)||0)+1)}
- for(const p of plan.pieces)if(names.get(p.name)>1){seen.set(p.name,(seen.get(p.name)||0)+1);p.name+=' '+seen.get(p.name)}
+ nameParts(plan,front,face);nameTwins(plan);
+ for(const p of paperPieces(plan)){p.name=plan.pieces.some(q=>q.like===p.id&&q.part===p.part)?parts[p.part].name:namePiece(parts[p.part],p.faces,front,face);names.set(p.name,(names.get(p.name)||0)+1)}
+ for(const p of paperPieces(plan))if(names.get(p.name)>1){seen.set(p.name,(seen.get(p.name)||0)+1);p.name+=' '+seen.get(p.name)}
+ for(const p of plan.pieces)if(p.like!=null)p.name=plan.pieces[p.like].name;
  orderWork(plan,front);
  for(const p of plan.pieces)for(const r of p.runs)if(r.type==='seam')addNotches(r);
  for(const p of plan.pieces){p.shape=drawPiece(p);p.shape.clear=clearCircle(p.shape.outline);p.shape.label=clearCircle(p.shape.outline,p.shape.marks.flatMap(m=>m.loops));if(p.shape.label.r<.55*p.shape.clear.r)p.shape.label=p.shape.clear;p.key='p'+(++plannedPieces)}
@@ -502,10 +510,10 @@ function publishPlan(plan){
  return {
   fit:plan.fit,sewn:plan.sewn||null,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
   palette:plan.palette.map(p=>({hex:hexColor(p.rgb),word:colorName(p.rgb)})),
-  parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,flat:!!p.flat,mirrored:!!p.mirrored,host:p.hostPiece??null,off:p.off,fill:p.fill})),
+  flatBase:restsFlat(plan),parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,make:p.make||(p.pair?2:1),twin:p.shared?p.twin:null,even:!!p.even,flat:!!p.flat,mirrored:!!p.mirrored,host:p.hostPiece??null,off:p.off,fill:p.fill})),
   details:plan.details.map(d=>({id:d.id,used:!!d.used,line:d.line,cavity:d.cavity,kind:d.kind||'marking',under:!!d.under,wide:d.wide||0,flat:d.flat||0,edge:d.edge||0,layers:d.layers||[],colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
   seams:plan.seams.filter(s=>s.id).map(s=>({id:s.id,part:s.part,sides:s.sides,solid:s.solid,gap:!!s.gap})).sort((a,b)=>a.id-b.id),
-  pieces:plan.pieces.map(p=>({id:p.id,letter:p.letter,name:p.name,part:p.part,fabric:fabricOf(p.fabric),copies:p.copies,fold:p.fold,both:p.both,key:p.key,width:Number.isFinite(p.width)?p.width:null,peak:p.peak,rms:p.rms,area:p.area*(p.fold?2:1),shape:p.shape})),
+  pieces:plan.pieces.map(p=>({id:p.id,letter:p.letter,name:p.name,part:p.part,fabric:fabricOf(p.fabric),copies:p.copies,like:p.like??null,fold:p.fold,both:p.both,key:p.key,width:Number.isFinite(p.width)?p.width:null,peak:p.peak,rms:p.rms,area:p.area*(p.fold?2:1),shape:p.shape})),
   mesh:displayMesh(plan)
  };
 }

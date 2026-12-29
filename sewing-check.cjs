@@ -2,7 +2,7 @@
 // node sewing-check.cjs <case>, or all of them side by side without a name.
 const fs=require('node:fs'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 // One plain function around the app's scripts: global lookups in a vm context are slow.
-const code=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','remold','bulges','sewn'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
+const code=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','remold','bulges','twins','sewn'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
 // Keep the working copy of the last plan so checks can look inside it.
 let inner;publishPlan=(old=>plan=>{inner=plan;return old(plan)})(publishPlan);
 globalThis.inside=()=>inner;
@@ -241,6 +241,16 @@ const cases={
   assert(wrong<.02*seen,wrong+' of '+seen+' triangles changed color');
   const plan=ctx.buildPlan(small);promises(plan,small);
   assert.equal(plan.mirror.axis,0);assert.equal(plan.fabrics.length,2);
+ },
+ parting(){
+  // Two blocks that share one edge come apart into two closed solids.
+  const s={v:[],f:[]},ids=new Map(),at=p=>{const k=p.join();if(!ids.has(k))ids.set(k,s.v.push(p)-1);return ids.get(k)},uses=()=>{const m=new Map();for(const t of s.f)t.forEach((a,j)=>{const b=t[(j+1)%3],k=Math.min(a,b)+'-'+Math.max(a,b);m.set(k,(m.get(k)||0)+1)});return [...m.values()]};
+  const sides=[[[0,0,0],[0,1,0],[1,1,0],[1,0,0]],[[0,0,1],[1,0,1],[1,1,1],[0,1,1]],[[0,0,0],[1,0,0],[1,0,1],[0,0,1]],[[0,1,0],[0,1,1],[1,1,1],[1,1,0]],[[0,0,0],[0,0,1],[0,1,1],[0,1,0]],[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]];
+  for(const o of [[0,0,0],[1,1,0]])for(const q of sides){const [a,b,c,d]=q.map(p=>at(p.map((x,k)=>x+o[k])));s.f.push([a,b,c],[a,c,d])}
+  assert(uses().some(n=>n===4));ctx.partTouching(s);assert(uses().every(n=>n===2));assert.deepEqual(ctx.facePatches(s,s.f.map(()=>0)).groups.map(g=>g.length),[12,12]);
+  // An inner edge between two rim points of a half skin gets a point of its own.
+  const half={v:[[0,0,0],[0,0,1],[3,1,.5],[3,-1,.5]],f:[[0,1,2],[1,0,3]]};ctx.trueMiddle(half);
+  assert(half.f.length===4&&half.v.length===5&&half.v[4][0]>0);
  },
  cuts(){
   // The lessons name real cut sets, and ranking them never loses or repeats one.

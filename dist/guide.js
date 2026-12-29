@@ -12,7 +12,7 @@ function plushName(name){
 const PAGE={w:190,h:246}; // printable on both Letter and A4
 const spanOf=p=>[0,1].map(k=>{const a=p.shape.outline.map(q=>q[k]);return Math.max(...a)-Math.min(...a)});
 const onePage=(w,h)=>w<=PAGE.w&&h<=PAGE.h||h<=PAGE.w&&w<=PAGE.h;
-const tooLarge=(plan,size,gap)=>plan.pieces.filter(p=>{const [w,h]=spanOf(p).map(x=>x*size/100+2*gap+.6);return !onePage(w,h)}).map(p=>p.letter);
+const tooLarge=(plan,size,gap)=>paperPieces(plan).filter(p=>{const [w,h]=spanOf(p).map(x=>x*size/100+2*gap+.6);return !onePage(w,h)}).map(p=>p.letter);
 // The largest whole centimetre at which no page has to be taped to another.
 function largestOnePage(plan,gap){let s=1000;while(s>50&&tooLarge(plan,s,gap).length)s-=10;return s}
 function startSize(plan,gap=6){
@@ -31,13 +31,13 @@ function filledVolume(plan,size){
 }
 function shoppingList(plan,settings){
  const fabrics=plan.fabrics.map((f,i)=>{
-  const items=[];for(const p of plan.pieces)if(p.fabric===i)for(let c=0;c<p.copies;c++)items.push(drawTemplate(plan,p,settings,c%2===1));
+  const items=[];for(const p of paperPieces(plan))if(p.fabric===i)for(let c=0;c<cutTimes(plan,p);c++)items.push(drawTemplate(plan,p,settings,c%2===1));
   // The cloth size with the least waste, not too long and thin, with room to cut.
   const waste=([w,h])=>w*h*(1+.15*Math.max(0,Math.max(w/h,h/w)-1.6));
   let best=null;for(let w=150;w<=1400;w+=50){const s=shelve(items,w,8,6),now=[s.reach+4,s.used+16];if(s.wide<=w&&(!best||waste(now)<waste(best)))best=now}
   best||=[Math.max(...items.map(x=>x.w))+16,items.reduce((a,x)=>a+x.h+6,16)];
   const [w,h]=best.map(x=>Math.ceil(x/10)*10);
-  return {word:capital(clothWord(plan,settings,i)||'fabric '+(i+1)),hex:fabricHex(plan,settings,i),w,h,letters:plan.pieces.filter(p=>p.fabric===i).map(p=>p.letter)};
+  return {word:capital(clothWord(plan,settings,i)||'fabric '+(i+1)),hex:fabricHex(plan,settings,i),w,h,letters:paperPieces(plan).filter(p=>p.fabric===i).map(p=>p.letter)};
  });
  const cards=detailCards(plan,settings),colors=use=>[...new Set(cards.filter(d=>d.use===use).map(d=>d.color))],litres=filledVolume(plan,settings.size),five=x=>Math.max(5,Math.round(x/5)*5);
  const low=five(litres*25),high=Math.max(low+5,five(litres*50));
@@ -60,7 +60,7 @@ function oneByOne(plan,settings){
  return plan.details.filter(d=>d.used).map(d=>{
   const color=plan.palette[d.colors[0]]?.word||'matching',use=detailUse(plan,settings,d.id),wide=d.wide*settings.size/100,name=d.kind==='marking'||d.kind==='hollow'?capital(color)+' patch':capital(d.kind),more=[...new Set(d.colors.slice(1).map(k=>plan.palette[k].word))].filter(c=>c!==color);
   const text=use==='applique'?'Cut '+(d.count>1?d.count+' ':'')+'from '+color+' felt and sew around the edge.'+(more.length?' Stitch the '+listed(more)+' parts on top.':''):use==='embroider'?(wide<STITCH.line?'A line or a few stitches in '+color+' thread.':'Fill it with satin stitch in '+color+' thread.'):'Left out.';
-  return {id:d.id,tag:detailTag(plan,d.id),name,color,count:d.count,use,on:d.pieces.map(i=>plan.pieces[i].letter),text:text+(use!=='skip'&&d.pieces.length>1?' It crosses a seam, so add it after that seam.':''),icon:detailIcon(plan,d),size:wide,face:d.kind!=='marking'&&d.kind!=='hollow'};
+  return {id:d.id,tag:detailTag(plan,d.id),name,color,count:d.count,use,on:[...new Set(d.pieces.map(i=>plan.pieces[i].letter))],text:text+(use!=='skip'&&d.pieces.length>1?' It crosses a seam, so add it after that seam.':''),icon:detailIcon(plan,d),size:wide,face:d.kind!=='marking'&&d.kind!=='hollow'};
  });
 }
 
@@ -175,44 +175,47 @@ const plural=t=>t.replace(/( \d+)?$/,'s$1');
 async function guideSteps(plan,settings,draw=null,pause=async()=>{}){
  const steps=[],scale=settings.size/100,L=i=>plan.pieces[i].letter,low=k=>partName(plan,settings,k).toLowerCase(),take=async o=>{if(!draw)return null;await pause();return draw.shot(o)};
  const add=s=>steps.push({number:steps.length+1,section:'',text:[],words:[],...s});
- add({kind:'cut',section:'Get ready',title:'Cut your pieces',text:['Cut the paper pieces out along the **solid line**.','Lay the fabric **wrong side up**. Pin the paper on top with the arrow running the smooth way.','Cut around the paper. Copy the letter, the notches and the dashed line onto the fabric.'],words:['sides','lines','nap'],
-  pieces:plan.pieces.map(p=>({letter:p.letter,copies:p.copies,cloth:clothWord(plan,settings,p.fabric)||'fabric '+(p.fabric+1),svg:thumbPicture(plan,settings,p)}))});
+ add({kind:'cut',section:'Get ready',title:'Cut your pieces',text:['Cut the paper pieces out along the **solid line**.','Lay the fabric **wrong side up**. Pin the paper on top with the arrow running the smooth way.','Cut around the paper. Copy the letter, the notches and the dashed line onto the fabric.',...(paperPieces(plan).some(p=>cutTimes(plan,p)>2)?['Some papers are used more than once. They say how many to cut.']:[])],words:['sides','lines','nap'],
+  pieces:paperPieces(plan).map(p=>({letter:p.letter,copies:cutTimes(plan,p),cloth:clothWord(plan,settings,p.fabric)||'fabric '+(p.fabric+1),svg:thumbPicture(plan,settings,p)}))});
  const cards=detailCards(plan,settings).filter(d=>d.use!=='skip'),attach=plan.steps.find(s=>s.attach)?.attach||[];
  if(cards.length||plan.trims.length||attach.length)add({kind:'details',section:'Add the details first',title:cards.length||plan.trims.length?'Sew on and stitch the small parts':'Mark where the parts go',
   text:['Do this while the pieces are still flat. It’s much harder later.',...(attach.length?['Mark the dotted outlines and crosses on the **right side** now too, with a few loose stitches.']:[]),'Your marks are on the back of the fabric. Push pins straight through to find the same spot on the right side.'],
-  details:cards,trims:plan.trims.map(t=>({hex:t.color,text:capital(t.word)+' felt ×'+t.count+' for '+listed(plan.pieces.filter(p=>t.pieces.includes(p.id)).map(p=>p.letter))+'. Cut it now, and sew it on at its cross mark when the plush is finished.'})),words:cards.some(d=>d.use==='embroider')?['satin']:[]});
+  details:cards,trims:plan.trims.map(t=>({hex:t.color,text:capital(t.word)+' felt ×'+t.count+' for '+listed([...new Set(plan.pieces.filter(p=>t.pieces.includes(p.id)).map(p=>p.letter))])+'. Cut it now, and sew it on at its cross mark when the plush is finished.'})),words:cards.some(d=>d.use==='embroider')?['satin']:[]});
  let taught=false;
  for(const s of plan.steps){
   if(!s.work)continue;
   const part=plan.parts[s.part],body=part.role==='body',pair=part.pair,section=body?'Sew the '+(plan.parts.length>1?'main ':'')+'body':'Make the '+(pair?plural(low(s.part)):low(s.part)),group=plan.pieces.map((_,i)=>i),root=i=>{while(group[i]!==i)i=group[i];return i};
-  let lead={section,note:pair?'Make two. Follow the steps once for each side.':''};
+  let lead={section,note:part.make>2?'Make '+countWord(part.make)+' from the same paper pieces'+(part.even?', all alike.':', half of them mirrored.')+' Follow the steps once for each.':pair?'Make two. Follow the steps once for each side.':''};
   for(const w of s.work.flatMap(w=>w.do==='darts'?w.pieces.map(a=>({do:'darts',a,seams:[]})):[w])){
    if(w.do==='turn')continue;
    const p=plan.pieces[w.a],q=w.do==='sew'?plan.pieces[w.b]:p,both=!pair&&p.copies>1&&q.copies>1&&w.do==='sew',each=!pair&&!both&&w.do==='sew'&&(p.copies>1||q.copies>1)?(p.copies>1?p:q):null,text=[];
    if(w.do==='sew')group[root(w.b)]=root(w.a);
-   if(w.do==='darts')text.push('Fold the piece so the two sides of each V meet, right sides together. Sew from the edge to the point.',...(p.copies>1&&!pair?['Do this on both '+p.letter+' pieces.']:[]));
+   if(w.twice){const [a,b]=[w.a,w.b].map(i=>plan.pieces.findIndex(o=>o.like===i&&o.part===s.part));if(a>=0&&b>=0)group[root(b)]=root(a)}
+   if(w.do==='darts')text.push('Fold the piece so the two sides of each V meet, right sides together. Sew from the edge to the point.',...(p.copies>1&&!pair||plan.pieces.some(o=>o.like===w.a&&o.part===s.part)?['Do this on both '+p.letter+' pieces.']:[]));
    else{
     // Lengths and notches as they lie on one real piece.
     const lines=(each||p).shape.lines.filter(l=>w.seams.includes(l.seam)),half=w.do==='close'?.5:1,long=lines.reduce((t,l)=>t+l.length,0)*scale*half,marks=Math.round(lines.reduce((t,l)=>t+l.notches.length,0)*half);
     text.push(capital(w.seams.length>1?'seams ':'seam ')+listed(w.seams.map(String))+' · '+inCm(long)+(marks?' · '+marks+(marks>1?' notches':' notch')+' to match':''));
     if(w.do==='close')text.push('Fold '+p.letter+' in half with the right sides together, so the ^^red edges^^ meet.');
+    if(w.do==='sew'&&p.letter===q.letter)text.push('Take two that mirror each other, like your left and right hand.');
+    if(w.twice)text.push('Do it twice'+(pair?' for each one':'')+'. You need two that mirror each other.');
     if(both)text.push('Do it twice: once for the left side, once for the right.');
     if(each)text.push('Sew one '+each.letter+' to each side of '+(each===p?q:p).letter+'.');
    }
    const edges=draw?draw.edgesOf(w):[],side=pair||both||w.do==='darts'&&p.copies>1,first=draw?plan.mesh.side[plan.mesh.piece.indexOf(w.a)]:0,center=draw&&w.do!=='sew'&&w.do!=='darts';
    const pic=await take({edges,keep:i=>{const k=plan.mesh.piece[i];return k>=0&&root(k)===root(w.a)&&(!side||center&&!pair||plan.mesh.side[i]===first)}});
-   add({...lead,kind:'sew',title:w.do==='darts'?'Sew the dart'+(p.shape.lines.filter(l=>l.type==='dart').length>2?'s':'')+' in '+p.letter:w.do==='sew'?'Sew '+p.letter+' to '+q.letter:w.do==='pair'?'Sew the two '+p.letter+' pieces together':'Fold '+p.letter+' and sew it closed',
+   add({...lead,kind:'sew',title:w.do==='darts'?'Sew the dart'+(p.shape.lines.filter(l=>l.type==='dart').length>2?'s':'')+' in '+p.letter:w.do==='sew'&&p.letter!==q.letter?'Sew '+p.letter+' to '+q.letter:w.do==='pair'||w.do==='sew'?'Sew the two '+p.letter+' pieces together':'Fold '+p.letter+' and sew it closed',
     text,stop:w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open, where the pattern has a gold line'+(both||each?', on one side only':'')+'. You’ll turn and stuff it through there.':'',teach:!taught,flat:flatPicture(plan,settings,w),pic,words:w.do==='darts'?['backstitch']:['sides','notch','backstitch']});
    taught=true;lead={section:'',note:''};
   }
   const turn=s.work.find(w=>w.do==='turn'),through=turn.how==='firm'||turn.how==='light',done=draw&&await take({keep:body?i=>draw.partAt(i)===0:draw.onePart(s.part),turn:body?0:-15});
-  add({...lead,kind:'turn',title:(through?'Turn, stuff and close':'Turn and stuff')+(pair?' both':''),art:through?'ladder':'clip',pic:done,words:through?['clip','ladder']:['clip'],
-   text:through?['Clip the curves. Turn it right side out through the opening.',turn.how==='firm'?'Stuff the far ends first with small pieces, then fill the middle until it feels firm.':'Stuff it lightly.','Close the opening with ladder stitch.']:['Clip the curves. Turn it right side out through the open end and push out the tip with a chopstick.',turn.how==='base'?'Stuff it. Leave the last 1 cm empty.':'Stuff it lightly.']});
+  add({...lead,kind:'turn',title:(through?'Turn, stuff and close':'Turn and stuff')+(part.make>2?' all '+countWord(part.make):pair?' both':''),art:through?'ladder':'clip',pic:done,words:through?['clip','ladder']:['clip'],
+   text:through?['Clip the curves. Turn it right side out through the opening.',turn.how==='firm'?'Stuff the far ends first with small pieces, then fill the middle until it feels firm.':'Stuff it lightly.',...(body&&plan.flatBase?['To sit level, lay a disc of thick felt or plastic canvas inside the base before the last handful. Stuffing alone rounds it out.']:[]),'Close the opening with ladder stitch.']:['Clip the curves. Turn it right side out through the open end and push out the tip with a chopstick.',turn.how==='base'?'Stuff it. Leave the last 1 cm empty.':'Stuff it lightly.']});
  }
- for(const [n,a] of attach.entries()){
+ for(const [n,a] of attachOnce(plan,attach).entries()){
   const p=plan.parts[a.part],on=a.host!=null&&p.role!=='limb'?'piece **'+L(a.host)+'**':'the body';
   add({section:n?'':'Put it together',kind:'attach',title:'Attach the '+(p.pair?plural(low(a.part)):low(a.part)),text:[p.role==='limb'||p.flat?'Fold the open edge inward.':'','Pin '+(p.pair?'each one':'it')+' '+(a.outlined?'over its dotted outline':'on its cross mark')+' on '+on+', then ladder stitch all the way round, twice.'].filter(Boolean),words:['ladder'],
-   pic:await take({turn:p.name.startsWith('Tail')?150:draw?.aside,pitch:8,plain:true,fade:i=>draw.partAt(i)!==a.part})});
+   pic:await take({turn:p.name.startsWith('Tail')?150:draw?.aside,pitch:8,plain:true,fade:i=>!a.all.some(b=>b.part===draw.partAt(i))})});
  }
  return steps;
 }
@@ -220,7 +223,7 @@ async function guideSteps(plan,settings,draw=null,pause=async()=>{}){
 async function buildGuide(plan,settings,name,view=null,pause=async()=>{}){
  const draw=view&&pictureMaker(plan,settings,view),title=plushName(name),take=async o=>{if(!draw)return null;await pause();return draw.shot(o)};
  const hero=await take({turn:draw?.aside,pitch:8,wide:760,fit:true}),maps=[];
- for(const [k,p] of plan.parts.entries())maps.push({word:partName(plan,settings,k),body:p.role==='body',pair:p.pair,views:draw?[await take({keep:draw.onePart(k),turn:0,tags:true,plain:true}),await take({keep:draw.onePart(k),turn:180,tags:true,plain:true})]:[]});
+ for(const [k,p] of plan.parts.entries())if(p.twin==null)maps.push({word:partName(plan,settings,k),body:p.role==='body',pair:p.pair,make:p.make,views:draw?[await take({keep:draw.onePart(k),turn:0,tags:true,plain:true}),await take({keep:draw.onePart(k),turn:180,tags:true,plain:true})]:[]});
  const steps=await guideSteps(plan,settings,draw,pause);
  return {title,size:settings.size,gap:settings.gap,level:levelOf(plan),cuts:cutCount(plan),seams:sewCount(plan),shopping:shoppingList(plan,settings),hero,maps,steps};
 }
