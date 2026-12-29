@@ -422,9 +422,10 @@ function displayMesh(plan){
   }
  });
  // Claws, teeth and other small solids ride along with the part that holds them.
- for(const {s,middle,group,part} of plan.trimMeshes||[])for(const m of middle||plan.mirror.axis<0?[1]:[1,-1]){
+ for(const {s,middle,group,part,sewn} of plan.trimMeshes||[])for(const m of middle||plan.mirror.axis<0?[1]:[1,-1]){
   const base=out.v.length,side=out.centers.findIndex((c,i)=>c.part===part&&(!plan.parts[part].pair||(m>0?i:i-1)===out.centers.findIndex(c=>c.part===part)));
-  for(const p of s.v){out.v.push([m*p[0],p[1],p[2]]);out.sewn?.push([m*p[0],p[1],p[2]])}
+  for(const p of s.v)out.v.push([m*p[0],p[1],p[2]]);
+  if(out.sewn)for(const p of sewn||s.v)out.sewn.push([m*p[0],p[1],p[2]]);
   s.f.forEach((t,i)=>{
    const order=m>0?[0,1,2]:[0,2,1];
    out.f.push(order.map(k=>t[k]+base));out.bc.push(order.map(k=>s.bc[i][k]));

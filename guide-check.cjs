@@ -6,6 +6,13 @@ const env=new Function('document',files.map(n=>fs.readFileSync('dist/'+n+'.js','
 const inside=(p,l)=>{let c=false;for(let i=0,j=l.length-1;i<l.length;j=i++)if((l[i][1]>p[1])!==(l[j][1]>p[1])&&p[0]<(l[j][0]-l[i][0])*(p[1]-l[i][1])/(l[j][1]-l[i][1])+l[i][0])c=!c;return c};
 (async()=>{
  const model=env.exampleModel(),plan=env.planModel(model),settings={size:env.startSize(plan),gap:6,colors:{},details:{},pairs:true};
+ // Sewn on screen, the brown part still stands on the front instead of drowning in the puffed-up body.
+ // It loses some height, since the body bulges most under its middle.
+ {const M=plan.mesh,out=V=>{
+   const group=M.f.map((_,i)=>M.centers[M.part[i]].part),mine=M.f.flatMap((t,i)=>group[i]?t:[]).map(k=>V[k]),mid=[0,2].map(k=>mine.reduce((n,p)=>n+p[k],0)/mine.length);
+   const front=want=>{let far=-Infinity;M.f.forEach((t,i)=>{if(!!group[i]!==want)return;const [a,b,c]=t.map(k=>V[k]),d=(b[0]-a[0])*(c[2]-a[2])-(b[2]-a[2])*(c[0]-a[0]),x=mid[0]+.013-a[0],z=mid[1]+.017-a[2],u=(x*(c[2]-a[2])-z*(c[0]-a[0]))/d,w=((b[0]-a[0])*z-(b[2]-a[2])*x)/d;if(u>=0&&w>=0&&u+w<=1)far=Math.max(far,plan.front*(a[1]+u*(b[1]-a[1])+w*(c[1]-a[1])))});return far};
+   return front(true)-front(false)};
+  const planned=out(M.v),sewn=out(M.sewn);assert(planned>1&&sewn>.4*planned,'The brown part should stand out: planned '+planned.toFixed(1)+', sewn '+sewn.toFixed(1))}
  // The example reads as intended: a face, a matching pair of sides, a pit with an outline.
  assert.deepEqual([...plan.details.filter(d=>d.used).map(d=>d.kind)].sort(),['cheek','eye','mouth']);
  assert(plan.pieces.some(p=>p.fold)&&plan.parts.length===2);

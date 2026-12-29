@@ -34,7 +34,7 @@ function beginParts(){
   resetRegions(state);
  }else{
   try{
-   worker=new Worker('segmentation-worker.js?v=plan5');
+   worker=new Worker('segmentation-worker.js?v=plan6');
    worker.onmessage=({data})=>{
     if(partState!==state)return;
     worker.terminate();worker=null;

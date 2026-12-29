@@ -68,6 +68,37 @@ function sewPart(part,pieces,{rounds=130,filling=FILLING}={}){
  return out;
 }
 const enclosed=(v,f)=>f.reduce((a,t)=>a+dot(v[t[0]],cross(v[t[1]],v[t[2]]))/6,0);
+// Where the cloth of a sewn part went, for a point near it.
+function carriedBy(host){
+ const s=host.surface,find=surfaceFinder(s.v,s.f,3),half=host.mirrored||host.pair;
+ return p=>{
+  const m=half&&p[0]<0?-1:1,r=find([m*p[0],p[1],p[2]],30);if(r.face<0)return null;
+  const move=[0,0,0];s.f[r.face].forEach((k,j)=>{const w=[1-r.u-r.w,r.u,r.w][j];for(let i=0;i<3;i++)move[i]+=w*(host.sewn[k][i]-s.v[k][i])});
+  move[0]*=m;return {d:r.d,move};
+ };
+}
+// A solid moves in one piece with the cloth right under its edge.
+function seatShift(v,carry,middle){
+ const near=v.map(carry).filter(Boolean).sort((a,b)=>a.d-b.d);if(!near.length)return null;
+ const some=near.slice(0,Math.max(6,Math.ceil(near.length/8))),move=[0,1,2].map(k=>some.reduce((a,q)=>a+q.move[k],0)/some.length);
+ if(middle)move[0]=0;return move;
+}
+// Every part was sewn where it was planned, but filling pushes the cloth under
+// it outward. Parts, patches and small solids ride along with what holds them.
+function seatParts(plan){
+ const {parts}=plan,done=new Set([0]),carry=new Map(),by=i=>{if(!carry.has(i))carry.set(i,carriedBy(parts[i]));return carry.get(i)};
+ const seat=i=>{
+  if(done.has(i))return;done.add(i);
+  const part=parts[i],own=plan.pieces.find(q=>q.sockets.some(k=>k.part===i))?.part,j=part.host??own??0;if(j===i)return;
+  seat(j);if(!parts[j].sewn)return;
+  const at=part.surface.v;
+  if(part.flat){part.sewn=at.map(p=>{const c=by(j)(p);return c?p.map((x,k)=>x+c.move[k]):p.slice()});return}
+  const move=part.sewn&&seatShift(at,by(j),part.mirrored);
+  if(move)part.sewn=part.sewn.map(p=>p.map((x,k)=>x+move[k]));
+ };
+ parts.forEach((_,i)=>seat(i));
+ for(const t of plan.trimMeshes||[])if(parts[t.part]?.sewn&&!parts[t.part].flat){const move=seatShift(t.s.v,by(t.part),t.middle);if(move)t.sewn=t.s.v.map(p=>p.map((x,k)=>x+move[k]))}
+}
 // Sew every part and measure it against the shape it was planned on. Distances
 // are in planner units: a hundredth of the model's longest side.
 function sewUp(plan,options){
@@ -82,6 +113,7 @@ function sewUp(plan,options){
   part.off=mine/most;part.fill=enclosed(v,s.f)/enclosed(s.v,s.f);
   sum+=double*mine;area+=double*most;
  });
+ seatParts(plan);
  far.sort((a,b)=>a[0]-b[0]);let run=0,worst=0;for(const [d,a] of far){run+=a;worst=d;if(run>=.95*area)break}
  return area?{mean:sum/area,worst}:null;
 }
