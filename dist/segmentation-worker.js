@@ -1,4 +1,4 @@
-importScripts('geometry.js?v=plan3','shell.js?v=plan3','organic.js?v=plan3');
+importScripts('geometry.js?v=plan4','shell.js?v=plan4','organic.js?v=plan4');
 onmessage=({data})=>{
  try{
   const m=meshData(data);

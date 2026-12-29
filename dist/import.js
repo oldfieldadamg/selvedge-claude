@@ -30,7 +30,7 @@ function readSTL(bytes){
 }
 function unpackGLB(bytes){
  const v=new DataView(bytes);
- if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==bytes.byteLength)throw Error('Expected a glTF 2.0 binary file.');
+ if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==bytes.byteLength)throw Error('It isn’t a complete GLB file (glTF 2.0).');
  let json,bin;
  for(let i=12;i<bytes.byteLength;){
   const n=v.getUint32(i,true),type=v.getUint32(i+4,true);i+=8;

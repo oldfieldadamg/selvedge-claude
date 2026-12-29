@@ -22,10 +22,10 @@ function startPlan(){
  const here=()=>{state.text='Planning seams… the page may pause for up to a minute.';render();setTimeout(()=>{if(state!==planState)return;try{finish(buildPlan(input,options))}catch(error){fail(error.message)}},60)};
  if(typeof Worker==='undefined'||location.protocol==='file:'){setTimeout(here,0);return state}
  try{
-  planWorker=new Worker('planner-worker.js?v=plan3');
+  planWorker=new Worker('planner-worker.js?v=plan4');
   planWorker.onmessage=({data})=>{
    if(state!==planState)return;
-   if(data.text){state.text=data.text;el('planStatus').textContent=data.text;return}
+   if(data.text){state.text=data.text;el('planStatus').textContent=data.text;if(typeof easyMode==='function'&&easyMode())render();return}
    planWorker.terminate();planWorker=null;
    if(data.error)fail(data.error);else finish(data.plan);
   };

@@ -37,6 +37,7 @@ function drawing(m,result,gap,width,h,turned=false,packing=null){
 }
 let lastPreview, prepared, exported;
 function render(){
+ if(typeof easyMode==='function'&&easyMode()){drawEasy();return}
  try{
  if(el('workflow').value==='plan'){drawPlan();return}
  if(el('workflow').value==='parts'){drawRegions();return}
@@ -166,6 +167,17 @@ el('rotation').oninput=el('tilt').oninput=()=>{
 };
 el('toggleFill').onclick=()=>{el('load').value=Number(el('load').value)>0?'0':'50';queuePreview()};
 el('shape').onchange=()=>{partState=null;planReset();name=el('shape').value;current=name==='Faceted sphere'?sphere():prism;cuts.clear();forced.clear();painted.clear();locks.clear();selected=0;el('feedback').textContent='';render()};
+// Everything that belonged to the previous model is dropped.
+function useModel(model,title){
+ partState=null;planReset();
+ current=model;
+ name=title;
+ el('shape').selectedIndex=-1;
+ cuts.clear();forced.clear();painted.clear();locks.clear();
+ selected=0;
+ el('feedback').textContent='';
+ el('model').viewBasis=null;
+}
 el('file').onchange=async e=>{
  const input=e.target;
  if(!input.files.length)return;
@@ -173,14 +185,7 @@ el('file').onchange=async e=>{
  el('msg').textContent='Reading model…';
  try{
   const imported=await importModel([...input.files],text=>{el('msg').textContent=text});
-  partState=null;planReset();
-  current=imported.model;
-  name=imported.name;
-  el('shape').selectedIndex=-1;
-  cuts.clear();forced.clear();painted.clear();locks.clear();
-  selected=0;
-  el('feedback').textContent='';
-  el('model').viewBasis=null;
+  useModel(imported.model,imported.name);
   const dense=current.f.length>1500;
   el('hideEdges').checked=dense;
   el('arrows').checked=!dense;

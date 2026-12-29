@@ -1,5 +1,22 @@
 # Selvedge Studio
-Open dist/index.html in a browser. No dependencies or server. Run node check.cjs for calibration checks.
+Turn a 3D model into a plush sewing pattern. Open dist/index.html in a browser. No dependencies or server.
+
+## Simple steps
+
+The page opens with four screens for people new to sewing. Model reads a file or the built-in avocado. Size suggests a size where every piece fits on one sheet of paper. Fabric lists the cloth to buy and offers felt, stitching or nothing for each small detail. Make builds a guide:
+
+- **Printed guide (PDF).** Shopping list, a map of the pieces, a short explanation of each sewing term, a picture for every seam, then full-size pattern pages for Letter or A4. Print at 100% and measure the 5 cm square on the first pattern page. Pieces larger than a sheet are split over pages with marks for taping.
+- **Sew along.** The same steps one at a time on a phone or computer. The place is kept in the browser's local storage. Models and patterns are never uploaded.
+
+An SVG for cutting machines is on the same screen. Advanced tools opens the full page described below, with the same model and choices. Add #advanced to the address to start there.
+
+The amount of stuffing, the fabric sizes and the Easy, Medium or Challenging label are estimates from the size and number of pieces. Sew a scrap test first.
+
+Files: easy.js and easy.css (screens and sew-along), guide.js (steps, words, pictures, shopping list), pages.js (page layout and taping), pdf.js (PDF writer), example.js (the avocado, made from formulas). Run node guide-check.cjs to check the order of steps, the openings, the pages and the PDF scale.
+
+## Advanced tools
+
+Run node check.cjs for calibration checks.
 The included prism has two equilateral 60 mm ends and three 100 × 60 mm sides. SVG coordinates are mm. Use poster tiling in a vector editor or print service for oversized sheets. Measure the 25 mm square.
 OBJ faces must be convex, consistently wound. Exact duplicate positions are welded. The importer fan-triangulates faces. The greedy unfolder joins adjacent triangles below the bend limit while retaining convex outlines. Existing cuts can be locked, and releasing a lock restores automatic decisions. Results are faceted development nets; the preview estimates stretch while the exported stitch lines retain their drafted sizes. Edge numbers pair the stitch lines. Choose an opening for turning and stuffing. Separate closed components are summed and open surfaces receive visual deformation only.
 Licensed under Apache License 2.0.
@@ -39,7 +56,7 @@ Drawn eyes, mouths and small patches are sewn on top instead of being cut into t
 
 Intricate outlines are embroidered up to 16 mm. An open mouth gets a flat lining. Marks underneath are left out. A patch covering about 7% of the surface or more becomes its own panel. The list updates with the finished size, and a choice made by hand stays. Names such as eye, nose and mouth are guesses from position, pairing and color. These widths are working rules, not measured limits.
 
-The Fit view shows how far the cloth must stretch or ease: about 15% at amber, 30% or more at red. Nothing is simulated beyond that. Fabric thickness, stuffing pressure and measured stretch are not included, and the plan needs a scrap test. Part names are guesses from position. The SVG has a section per fabric with notches, seam numbers, nap arrows, placement outlines and a turning gap, plus appliqué and felt templates. Files opened without a server plan on the page itself, which pauses while it works.
+The Fit view shows how far the cloth must stretch or ease: about 15% at amber, 30% or more at red. Nothing is simulated beyond that. Fabric thickness, stuffing pressure and measured stretch are not included, and the plan needs a scrap test. Part names are guesses from position. The SVG has a section per fabric with notches, seam numbers, nap arrows, placement outlines and a turning gap, plus appliqué and felt templates. Pieces are drawn for the wrong side of the fabric, felt templates for the right side. Files opened without a server plan on the page itself, which pauses while it works.
 
 Which standard cuts come first is learned. train-cuts.cjs generates balls, eggs, tubes, cones, boxes, pears, fins and similar shapes from formulas, measures how flat each cut set makes them, and writes the results to dist/cut-lessons.js. A new region is compared with the most similar shapes there. Every other cut set is still tried, but must win by more. No pattern or model by anyone else was used. Rebuild with node train-cuts.cjs measure 0 40 lessons.jsonl, then node train-cuts.cjs write lessons.jsonl.
 

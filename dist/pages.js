@@ -58,7 +58,7 @@ function coverPage(g){
   note('**Print at 100% or “Actual size”**, never “Fit to page”. Then measure the square on the first pattern page. It must be 5 cm wide.',w)]);
 }
 function shoppingPages(g){
- const s=g.shopping,half=(COLUMN-6)/2,cell=f=>{const t=stack([para('**'+f.word+'**',half-15),para('at least '+f.w/10+' × '+f.h/10+' cm ('+inInches(f.w)+' × '+inInches(f.h)+')',half-15,{size:3.7,lead:1.35}),para('for '+listed(f.letters),half-15,{size:3.5,lead:1.35,fill:SOFT})]);return {h:Math.max(14,t.h)+3,at:(x,y)=>box(x,y+.6,11,11,2,f.hex,'stroke="#173f35" stroke-width=".3"')+t.at(x+15,y)}};
+ const s=g.shopping,half=(COLUMN-6)/2,cell=f=>{const t=stack([para('**'+f.word+'**',half-15),para('at least '+f.w/10+' × '+f.h/10+' cm ('+inInches(f.w).replace(' in','')+' × '+inInches(f.h)+')',half-15,{size:3.7,lead:1.35}),para('for '+listed(f.letters),half-15,{size:3.5,lead:1.35,fill:SOFT})]);return {h:Math.max(14,t.h)+3,at:(x,y)=>box(x,y+.6,11,11,2,f.hex,'stroke="#173f35" stroke-width=".3"')+t.at(x+15,y)}};
  const cells=s.fabrics.map(cell),rows=[];for(let i=0;i<cells.length;i+=2)rows.push(columns(cells.slice(i,i+2),[0,half+6]));
  const ticks=(list,two)=>{if(!two)return stack(list.map(t=>ticked(t,COLUMN)));const n=Math.ceil(list.length/2);return columns([stack(list.slice(0,n).map(t=>ticked(t,half))),stack(list.slice(n).map(t=>ticked(t,half)))],[0,half+6])};
  return [heading('What you need'),smallHead('Fabric'),...rows,para('First plush? Choose **fleece**. It doesn’t fray, and small mistakes hardly show. Short minky is softer but slides around, so use more pins.',COLUMN),gapOf(3),

@@ -16,8 +16,9 @@ const tooLarge=(plan,size,gap)=>plan.pieces.filter(p=>{const [w,h]=spanOf(p).map
 // The largest whole centimetre at which no page has to be taped to another.
 function largestOnePage(plan,gap){let s=1000;while(s>50&&tooLarge(plan,s,gap).length)s-=10;return s}
 function startSize(plan,gap=6){
- const page=Math.max(150,Math.min(300,largestOnePage(plan,gap)));
- return Math.min(400,Math.max(page,sizeAdvice(plan,page).suggested));
+ const page=Math.max(150,Math.min(300,largestOnePage(plan,gap))),want=sizeAdvice(plan,page).suggested;
+ // A model with tiny parts stays tiny at any size; then paper decides.
+ return want>400?page:Math.max(page,want);
 }
 const cutCount=plan=>plan.pieces.reduce((n,p)=>n+p.copies,0);
 const levelOf=plan=>{const n=cutCount(plan);return n<=8?'Easy':n<=16?'Medium':'Challenging'};
@@ -57,9 +58,9 @@ function detailCards(plan,settings){
 }
 function oneByOne(plan,settings){
  return plan.details.filter(d=>d.used).map(d=>{
-  const color=plan.palette[d.colors[0]]?.word||'matching',use=detailUse(plan,settings,d.id),wide=d.wide*settings.size/100,name=d.kind==='marking'?capital(color)+' patch':capital(d.kind),more=[...new Set(d.colors.slice(1).map(k=>plan.palette[k].word))].filter(c=>c!==color);
+  const color=plan.palette[d.colors[0]]?.word||'matching',use=detailUse(plan,settings,d.id),wide=d.wide*settings.size/100,name=d.kind==='marking'||d.kind==='hollow'?capital(color)+' patch':capital(d.kind),more=[...new Set(d.colors.slice(1).map(k=>plan.palette[k].word))].filter(c=>c!==color);
   const text=use==='applique'?'Cut '+(d.count>1?d.count+' ':'')+'from '+color+' felt and sew around the edge.'+(more.length?' Stitch the '+listed(more)+' parts on top.':''):use==='embroider'?(wide<STITCH.line?'A line or a few stitches in '+color+' thread.':'Fill it with satin stitch in '+color+' thread.'):'Left out.';
-  return {id:d.id,tag:detailTag(plan,d.id),name,color,count:d.count,use,on:d.pieces.map(i=>plan.pieces[i].letter),text:text+(use!=='skip'&&d.pieces.length>1?' It crosses a seam, so add it after that seam.':''),icon:detailIcon(plan,d),size:wide,face:d.kind!=='marking'};
+  return {id:d.id,tag:detailTag(plan,d.id),name,color,count:d.count,use,on:d.pieces.map(i=>plan.pieces[i].letter),text:text+(use!=='skip'&&d.pieces.length>1?' It crosses a seam, so add it after that seam.':''),icon:detailIcon(plan,d),size:wide,face:d.kind!=='marking'&&d.kind!=='hollow'};
  });
 }
 
@@ -84,7 +85,7 @@ const FIXES=[['The edges don’t line up','Pin the notches first, then spread th
 // Two flat pieces, turned so the edges to join face each other in red.
 function flatPicture(plan,settings,w){
  const place=(i,dir,mirror)=>{
-  const s=plan.pieces[i].shape,at=mirror?p=>[-p[0],p[1]]:p=>p,red=s.lines.filter(l=>w.do==='darts'?l.type==='dart':w.seams.includes(l.seam)),center=average(s.outline.map(at)),edge=average(red.flatMap(l=>l.points.map(at)));
+  const s=plan.pieces[i].shape,at=mirror?p=>p:p=>[-p[0],p[1]],red=s.lines.filter(l=>w.do==='darts'?l.type==='dart':w.seams.includes(l.seam)),center=average(s.outline.map(at)),edge=average(red.flatMap(l=>l.points.map(at)));
   // Edges all around the piece have no side to turn to.
   const single=w.do==='darts'||w.do==='close'||Math.hypot(edge[0]-center[0],edge[1]-center[1])<3,turn=single?0:(dir>0?0:Math.PI)-Math.atan2(edge[1]-center[1],edge[0]-center[0]),c=Math.cos(turn),n=Math.sin(turn);
   const go=q=>{const p=at(q),x=p[0]-center[0],y=p[1]-center[1];return [c*x-n*y,n*x+c*y]},outline=s.outline.map(go),xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
@@ -102,14 +103,19 @@ function flatPicture(plan,settings,w){
  return '<svg viewBox="'+num(-pad)+' '+num(-pad)+' '+num(wa+space+wb+2*pad)+' '+num(high+2*pad)+'" font-family="Helvetica,Arial,sans-serif">'+draw(A,0)+(B?draw(B,wa+space):'')+'</svg>';
 }
 function thumbPicture(plan,settings,p){
- const l=p.shape.outline,xs=l.map(a=>a[0]),ys=l.map(a=>a[1]),x=Math.min(...xs)-2,y=Math.min(...ys)-2;
+ const l=p.shape.outline.map(([x,y])=>[-x,y]),xs=l.map(a=>a[0]),ys=l.map(a=>a[1]),x=Math.min(...xs)-2,y=Math.min(...ys)-2;
  return '<svg viewBox="'+[x,y,Math.max(...xs)-x+2,Math.max(...ys)-y+2].map(num).join(' ')+'"><path d="'+pathOf([l])+'" fill="'+fabricHex(plan,settings,p.fabric)+'" fill-opacity=".35" stroke="'+INK+'" stroke-width="1"/></svg>';
 }
 
+// A long animal is easier to recognize from the side than from its nose.
+function viewTurn(mesh){
+ const side=[0,1,2].map(k=>{let a=Infinity,b=-Infinity;for(const p of mesh.v){if(p[k]<a)a=p[k];if(p[k]>b)b=p[k]}return b-a});
+ return side[1]>1.25*Math.max(side[0],side[2])?55:-15;
+}
 // ---- Pictures of the model ---------------------------------------------------
 // Returns shot(options): a JPEG of some triangles, with the edges being sewn in red.
 function pictureMaker(plan,settings,view){
- const {mesh}=plan,faded=(h,t)=>'#'+[1,3,5].map(k=>Math.round(parseInt(h.slice(k,k+2),16)*(1-t)+245*t).toString(16).padStart(2,'0')).join('');
+ const {mesh}=plan,aside=viewTurn(mesh),faded=(h,t)=>'#'+[1,3,5].map(k=>Math.round(parseInt(h.slice(k,k+2),16)*(1-t)+245*t).toString(16).padStart(2,'0')).join('');
  const cloth=mesh.piece.map((q,i)=>mesh.trim[i]>=0?plan.trims[mesh.trim[i]].color:q<0?'#777777':fabricHex(plan,settings,plan.pieces[q].fabric));
  const marked=mesh.detail.map(d=>d>=0&&plan.details[d].used&&detailUse(plan,settings,d)!=='skip'),look=cloth.map((c,i)=>marked[i]?plan.palette[plan.details[mesh.detail[i]].colors[0]]?.hex||c:c);
  const facing=mesh.f.map(t=>{const [a,b,c]=t.map(k=>mesh.v[k]);return unit3(cross(sub(b,a),sub(c,a)))});
@@ -160,7 +166,7 @@ function pictureMaker(plan,settings,view){
  };
  const partAt=i=>mesh.piece[i]>=0?plan.pieces[mesh.piece[i]].part:mesh.centers[mesh.part[i]].part,firstSide=mesh.centers.reduce((m,c,i)=>m.has(c.part)?m:m.set(c.part,mesh.side[mesh.part.indexOf(i)]),new Map());
  const onePart=k=>i=>partAt(i)===k&&(!plan.parts[k].pair||mesh.side[i]===firstSide.get(k));
- return {shot,edgesOf,partAt,onePart,cloth};
+ return {shot,edgesOf,partAt,onePart,cloth,aside};
 }
 
 // ---- Steps -------------------------------------------------------------------
@@ -199,21 +205,21 @@ async function guideSteps(plan,settings,draw=null,pause=async()=>{}){
     text,stop:w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open, where the pattern has a gold line'+(both||each?', on one side only':'')+'. You’ll turn and stuff it through there.':'',teach:!taught,flat:flatPicture(plan,settings,w),pic,words:w.do==='darts'?['backstitch']:['sides','notch','backstitch']});
    taught=true;lead={section:'',note:''};
   }
-  const turn=s.work.find(w=>w.do==='turn'),through=turn.how==='firm'||turn.how==='light',done=await take({keep:body?i=>draw.partAt(i)===0:draw.onePart(s.part),turn:body?0:-15});
+  const turn=s.work.find(w=>w.do==='turn'),through=turn.how==='firm'||turn.how==='light',done=draw&&await take({keep:body?i=>draw.partAt(i)===0:draw.onePart(s.part),turn:body?0:-15});
   add({...lead,kind:'turn',title:(through?'Turn, stuff and close':'Turn and stuff')+(pair?' both':''),art:through?'ladder':'clip',pic:done,words:through?['clip','ladder']:['clip'],
    text:through?['Clip the curves. Turn it right side out through the opening.',turn.how==='firm'?'Stuff the far ends first with small pieces, then fill the middle until it feels firm.':'Stuff it lightly.','Close the opening with ladder stitch.']:['Clip the curves. Turn it right side out through the open end and push out the tip with a chopstick.',turn.how==='base'?'Stuff it. Leave the last 1 cm empty.':'Stuff it lightly.']});
  }
  for(const [n,a] of attach.entries()){
   const p=plan.parts[a.part],on=a.host!=null&&p.role!=='limb'?'piece **'+L(a.host)+'**':'the body';
   add({section:n?'':'Put it together',kind:'attach',title:'Attach the '+(p.pair?plural(low(a.part)):low(a.part)),text:[p.role==='limb'||p.flat?'Fold the open edge inward.':'','Pin '+(p.pair?'each one':'it')+' '+(a.outlined?'over its dotted outline':'on its cross mark')+' on '+on+', then ladder stitch all the way round, twice.'].filter(Boolean),words:['ladder'],
-   pic:await take({turn:p.name.startsWith('Tail')?150:-15,pitch:8,plain:true,fade:i=>draw.partAt(i)!==a.part})});
+   pic:await take({turn:p.name.startsWith('Tail')?150:draw?.aside,pitch:8,plain:true,fade:i=>draw.partAt(i)!==a.part})});
  }
  return steps;
 }
 // Everything the pages and the phone view need.
 async function buildGuide(plan,settings,name,view=null,pause=async()=>{}){
  const draw=view&&pictureMaker(plan,settings,view),title=plushName(name),take=async o=>{if(!draw)return null;await pause();return draw.shot(o)};
- const hero=await take({turn:-15,pitch:8,wide:760,fit:true}),maps=[];
+ const hero=await take({turn:draw?.aside,pitch:8,wide:760,fit:true}),maps=[];
  for(const [k,p] of plan.parts.entries())maps.push({word:partName(plan,settings,k),body:p.role==='body',pair:p.pair,views:draw?[await take({keep:draw.onePart(k),turn:0,tags:true,plain:true}),await take({keep:draw.onePart(k),turn:180,tags:true,plain:true})]:[]});
  const steps=await guideSteps(plan,settings,draw,pause);
  return {title,size:settings.size,gap:settings.gap,level:levelOf(plan),cuts:cutCount(plan),seams:sewCount(plan),shopping:shoppingList(plan,settings),hero,maps,steps};

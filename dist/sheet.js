@@ -26,8 +26,10 @@ function cutLine(piece,scale,gap){
 }
 const fabricHex=(plan,settings,i)=>settings.colors?.[i]??plan.fabrics[i].hex;
 // Everything drawn on one pattern piece, relative to its own corner.
+// Shapes are laid flat as seen from outside. Fabric is marked on its wrong side,
+// so the drawing shows them from inside; felt templates keep the outside view.
 function drawTemplate(plan,piece,settings,mirrored){
- const scale=settings.size/100,flip=mirrored?-1:1,shape=mapShape(piece.shape,([x,y])=>[flip*x*scale,y*scale]),cut=cutLine(piece,scale,settings.gap).map(([x,y])=>[flip*x,y]);
+ const scale=settings.size/100,flip=mirrored?1:-1,shape=mapShape(piece.shape,([x,y])=>[flip*x*scale,y*scale]),cut=cutLine(piece,scale,settings.gap).map(([x,y])=>[flip*x,y]);
  const xs=cut.map(p=>p[0]),ys=cut.map(p=>p[1]),x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(...ys)-y0,out=[],gap=settings.gap,tick=Math.max(gap,2.5);
  out.push('<path class="cut" d="'+pathOf([cut])+'" fill="'+fabricHex(plan,settings,piece.fabric)+'" fill-opacity=".16" stroke="#173f35" stroke-width=".5"/>');
  for(const s of shape.sockets){
@@ -140,7 +142,7 @@ function draftSheet(plan,settings){
   body.push('<text x="'+margin+'" y="'+num(y+7.5)+'" font-size="5" font-weight="700" fill="#173f35">'+escapeText(title)+'</text>');
   if(y===0){
    body.push('<path d="M'+margin+' 10h25v25h-25z" fill="none" stroke="#173f35" stroke-width=".4"/>'+textAt(margin+12.5,24,3.6,'25 mm','fill="#173f35"'));
-   body.push('<text x="'+(margin+29)+'" y="15" font-size="3.4" fill="#173f35">'+['Print at 100%. The square must measure 25 mm.','Solid line: cut. Dashed line: stitch. Nap runs down the page.','Red numbers: matching seams. Green dots: attachments. Gold: leave open.'].map((t,i)=>'<tspan x="'+(margin+29)+'" dy="'+(i?5:0)+'">'+escapeText(t)+'</tspan>').join('')+'</text>');
+   body.push('<text x="'+(margin+29)+'" y="15" font-size="3.4" fill="#173f35">'+['Print at 100%. The square must measure 25 mm. Use on the wrong side of the fabric.','Solid line: cut. Dashed line: stitch. Nap runs down the page.','Red numbers: matching seams. Green dots: attachments. Gold: leave open.'].map((t,i)=>'<tspan x="'+(margin+29)+'" dy="'+(i?5:0)+'">'+escapeText(t)+'</tspan>').join('')+'</text>');
   }
   for(const p of pack.placed)body.push(p.it.body(p.x,y+head+p.y));
   const used=Math.ceil(head+pack.used+margin);
