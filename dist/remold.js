@@ -112,17 +112,25 @@ function findPlane(grid,points,color){
  const best=good.sort((p,q)=>p.cost-q.cost)[0],n=normal(best);
  return {n,at:dot(n,mid)+best.at,off:best.x,share:best.share,tried:good};
 }
-// The way up. Scans and print files stand on z, many downloads on y. A figure
-// has a flat, broad foot below and nothing like it on top, and often stands
-// exactly on zero.
-function findUp(v,f,prior=1){
- const {lo,hi,size}=boundsOf(v),most=Math.max(...size),areas=f.map((_,i)=>triangleArea({v,f},i)),total=areas.reduce((a,b)=>a+b,0);
- const standing=axis=>{
-  const flat=(end,way)=>f.reduce((a,t,i)=>{const p=t.map(k=>v[k]);if(p.some(x=>Math.abs(x[axis]-end)>.02*most))return a;return way*cross(sub(p[1],p[0]),sub(p[2],p[0]))[axis]>1.8*areas[i]?a+areas[i]:a},0)/total;
-  const b=boundsOf(v.filter(p=>p[axis]<lo[axis]+.025*most)),[p,q]=[0,1,2].filter(k=>k!==axis);
-  return Math.max(.0005,flat(lo[axis],-1)-flat(hi[axis],1)+.002)*(b.size[p]/most+.02)*(b.size[q]/most+.02)*(Math.abs(lo[axis])<.006*most?3:1);
+// The way up, 1 for y and 2 for z. Print files stand on z and most downloads on
+// y; `lean` says how much more likely y is before looking. A model that rests
+// exactly on zero tells its way up, a flat figure stands rather than lies, and
+// the wider footprint is more likely the bottom. People can correct this guess.
+function findUp(v,lean=.7){
+ const {lo,size}=boundsOf(v),most=Math.max(...size);
+ const clue=axis=>{
+  const [p,q]=[0,1,2].filter(k=>k!==axis),foot=boundsOf(v.filter(a=>a[axis]<lo[axis]+.04*most)),share=foot.size[p]*foot.size[q]/(size[p]*size[q]||1);
+  return (Math.abs(lo[axis])<.004*most?2.5:0)+.45*Math.log(Math.max(.03,Math.min(1,share)))-4*Math.max(0,.5-size[axis]/(Math.min(size[p],size[q])||1));
  };
- return standing(1)>1.2*prior*standing(2)?1:2;
+ return lean+clue(1)>clue(2)?1:2;
+}
+const wayUp=(model,format=model.format)=>model.up??(model.rigged?2:format==='obj'?findUp(model.v):format==='stl'?findUp(model.v,-1.6):2);
+// The ways a model can stand: 0 to 2 for x, y or z up, 3 to 5 for the same axes
+// upside down, and 6 more for the same facing the other way. The planner takes
+// -y as the front. Turning never mirrors the model.
+function standUp(v,up){
+ const axis=up%3,down=up%6>2?-1:1,round=up>5?-1:1,on=axis===1?([x,y,z])=>[x,-z,y]:axis===0?([x,y,z])=>[y,z,x]:p=>p;
+ return v.map(p=>{const [x,y,z]=on(p);return [down*round*x,round*y,down*z]});
 }
 // Soft clay: blur the distances, then give back most of the size that costs.
 // Whiskers, tags, fur and narrow gaps are gone afterwards, ears and tails stay.
@@ -264,16 +272,16 @@ function trueMiddle(s){
   for(const i of s.f.map((t,i)=>t.includes(a)&&t.includes(b)?i:-1).filter(i=>i>=0)){const t=s.f[i];s.f[i]=t.map(x=>x===b?m:x);s.f.push(t.map(x=>x===a?m:x))}
  }
 }
-function remoldModel(model,{format=model.format||'',target=MODEL_TARGET,symmetric=true,soften=2,merge=false}={}){
+function remoldModel(model,{format=model.format||'',target=MODEL_TARGET,symmetric=true,soften=2,merge=false,memo={}}={}){
  const {lo,size}=boundsOf(model.v),most=Math.max(...size);if(!(Math.min(...size)>.004*most))return model;
- const up=model.up??(model.rigged?2:format==='obj'?findUp(model.v,model.f):format==='stl'?findUp(model.v,model.f,2):2);
+ const up=wayUp(model,format);
  // Stand it on z, a hundred units long, facing the way the format says.
- const scale=100/most,raw=model.v.map(p=>p.map((x,k)=>(x-lo[k])*scale)),stood=up===1?raw.map(([x,y,z])=>[x,-z,y]):up===0?raw.map(([x,y,z])=>[y,z,x]):raw;
+ const scale=100/most,stood=standUp(model.v.map(p=>p.map((x,k)=>(x-lo[k])*scale)),up);
  let f=model.f,kept=f.map((_,i)=>i).filter(i=>triangleArea({v:stood,f},i)>1e-9);
  const surfaces=kept.map(i=>model.surfaces?.[i]??null);f=kept.map(i=>f[i]);
  if(insideOut(stood,f)){f=f.map(([a,b,c])=>[a,c,b]);for(let i=0;i<surfaces.length;i++){const s=surfaces[i];if(s?.coords)surfaces[i]={...s,coords:[s.coords[0],s.coords[2],s.coords[1]]}}}
  const groups=facePatches({v:stood,f},f.map(()=>0)).groups,sizes=groups.map(g=>g.reduce((a,i)=>a+triangleArea({v:stood,f},i),0)),largest=groups[sizes.indexOf(Math.max(...sizes))],shells=sizes.slice().sort((a,b)=>b-a),rest=shells.slice(1).reduce((a,b)=>a+b,0)/shells[0];
- const grid=distanceGrid(stood,f,2),seek=surfaces.some(Boolean)?surfaceFinder(stood,f,3):null,plane=findPlane(grid,surfacePoints(stood,f,500),seek&&(p=>{if(p.w)return surfaceColor(surfaces,p.face,p.w);const h=seek(p,8);return h.face<0?null:surfaceColor(surfaces,h.face,[1-h.u-h.w,h.u,h.w])})),even=symmetric&&plane.off<3.3&&plane.share>.69;
+ const keep=(name,make)=>memo[name]??=make(),grid=keep('grid',()=>distanceGrid(stood,f,2)),plane=keep('plane',()=>{const seek=surfaces.some(Boolean)?surfaceFinder(stood,f,3):null;return findPlane(grid,surfacePoints(stood,f,500),seek&&(p=>{if(p.w)return surfaceColor(surfaces,p.face,p.w);const h=seek(p,8);return h.face<0?null:surfaceColor(surfaces,h.face,[1-h.u-h.w,h.u,h.w])}))}),even=symmetric&&plane.off<3.3&&plane.share>.69;
  // The mirror plane becomes x = 0; of the two ways to face, the nearer one.
  let n=plane.n;if(n[0]<0||Math.abs(n[0])<1e-6&&n[1]<0)n=n.map(x=>-x);
  const across=even?n:[1,0,0],tall=unit3(sub([0,0,1],across.map(x=>x*across[2]))),deep=cross(tall,across),origin=even?dot(n,plane.n)*plane.at:0;
@@ -284,7 +292,7 @@ function remoldModel(model,{format=model.format||'',target=MODEL_TARGET,symmetri
  const b=boundsOf(turned),wide=even?Math.max(-b.lo[0],b.hi[0]):0,cell=CELL;
  // Nodes lie half a cell on either side of x = 0, so its points fall on it.
  const nx=even?2*(Math.ceil(wide/cell)+AROUND):Math.ceil(b.size[0]/cell)+2*AROUND,g={cell,o:[even?-(nx-1)/2*cell:b.lo[0]-AROUND*cell,b.lo[1]-AROUND*cell,b.lo[2]-AROUND*cell],dims:[nx,Math.ceil(b.size[1]/cell)+2*AROUND,Math.ceil(b.size[2]/cell)+2*AROUND]};
- const own=distanceGrid(turned,rest>.02&&!merge?largest.map(i=>f[i]):f,cell),read=gridReader(own),[,ny,nz]=g.dims,X=ny*nz;g.d=new Float32Array(nx*X);
+ const own=keep('own'+merge,()=>distanceGrid(turned,rest>.02&&!merge?largest.map(i=>f[i]):f,cell)),read=gridReader(own),[,ny,nz]=g.dims,X=ny*nz;g.d=new Float32Array(nx*X);
  const sample=(shift=()=>0)=>{for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)for(let k=0;k<nz;k++){const y=g.o[1]+j*cell,z=g.o[2]+k*cell;g.d[i*X+j*nz+k]=read(g.o[0]+i*cell+shift(y,z),y,z)}thick=thickenGrid(g);softenGrid(g,soften);return oneSolid(g)};
  let thick=0;sample();
  let shift=()=>0,side=1;
@@ -320,33 +328,54 @@ function remoldModel(model,{format=model.format||'',target=MODEL_TARGET,symmetri
  }
  return {...base,soft:true,v,f:faces,surfaces:paint||undefined,warnings,thickened:thick>4,reduced:{from:model.f.length,to:faces.length}};
 }
-// From an opened model to a finished plan. The shape is cleaned first, then cut,
-// then sewn together virtually. A clean model keeps its shape; when the pattern
-// comes out fussy, a softer copy is planned too and the easier toy is kept. When
-// an area could still not be laid flat, all loose parts are melted into one skin.
-function planModel(model,options={},report=()=>{}){
- const even=options.mirror!=='none',bare=plan=>plan.mesh.piece.filter((p,i)=>p<0&&plan.mesh.trim[i]<0).length/plan.mesh.piece.length;let best=null,trouble=null,fixed=false;
- for(const soften of [2,5,9]){
-  if(best&&best.gap<.002&&(soften>5||best.work<easyWork(best.plan)))break;
-  if(fixed&&soften===5)continue;
-  report(best||trouble?'Trying a simpler shape…':'Cleaning up the shape…');
-  let shape;try{shape=remoldModel(model,{symmetric:even,soften,merge:soften===9})}catch{shape={...model}}
-  let plan=null;try{plan=buildPlan(shape,options,report)}catch(error){trouble||=error}
-  if(plan){const gap=bare(plan),work=sewingWork(plan)+1000*gap;if(!best||work<best.work)best={plan,gap,shape,work}}
-  fixed=!shape.soft&&!shape.straightened;
- }
- if(!best)throw trouble;
- const {plan,shape,gap}=best;
- plan.gap=gap;plan.shape={surfaces:shape.surfaces};plan.turned=shape.turned||{v:model.v,f:model.f,surfaces:model.surfaces};
+// How hard the toy may be to sew. `fit` is the stretch a panel may keep before it
+// gets another seam, `soft` how strongly the shape may be simplified, in the
+// order to try. A clean model keeps its shape; when the pattern comes out fussy,
+// a softer copy is planned too and the easier toy is kept. `halves` is the
+// stretch at which two flat shapes still make the whole toy, and `lazy` weighs
+// the work of one more piece against a closer shape.
+const LEVELS={easy:{fit:.22,soft:[5,9],halves:.32,lazy:3.5},medium:{fit:.12,soft:[2,5,3.5,9],halves:.17,lazy:1},detailed:{fit:.055,soft:[2,9],halves:.1,lazy:.3}};
+const levelNamed=name=>LEVELS[name]||LEVELS.medium;
+// Which softness to plan next, or null when the best attempt so far will do.
+// Tried ones are {soften,failed,gap,work,easy,rigid}. When an area could still
+// not be laid flat, all loose parts are melted into one skin at the very end.
+// Plans changed by hand (`only`) keep the softness of the plan they started from.
+function nextSoft(level,tried,only=null){
+ const good=tried.filter(t=>!t.failed).sort((a,b)=>a.work-b.work)[0];
+ if(only!=null){if(!tried.length)return only;if(good)return null}
+ const left=levelNamed(level).soft.filter(x=>!tried.some(t=>t.soften===x)&&!((x===5||x===3.5)&&tried.some(t=>t.rigid)));
+ // The softest shape is only for models that leave holes otherwise; the one in
+ // between is for plans that are still fussy after two tries. Only a very simple
+ // toy, such as a ball or a star, is settled at once.
+ const next=left.find(x=>!good||good.gap>=.002||x<9&&good.work>=(x===3.5?Math.max(20,1.15*good.easy):15));
+ return next??null;
+}
+// One attempt, finished down to plain data. `memo` keeps what attempts share.
+function tryPlan(model,options,soften,report=()=>{},memo={}){
+ const bare=plan=>plan.mesh.piece.filter((p,i)=>p<0&&plan.mesh.trim[i]<0).length/plan.mesh.piece.length;
+ report(soften>2?'Trying a simpler shape…':'Cleaning up the shape…');
+ const shape=memo['shape'+soften]??=(()=>{try{return remoldModel(model,{symmetric:options.mirror!=='none',soften,merge:soften===9,memo})}catch{return {...model,v:standUp(model.v,wayUp(model)),up:2}}})();
+ const rigid=!shape.soft&&!shape.straightened;
+ let plan;try{plan=buildPlan(shape,options,report)}catch(error){return {soften,failed:error.message,rigid}}
+ const gap=bare(plan),work=sewingWork(plan,clothNamed(options.cloth).fit)+1000*gap;
+ plan.gap=gap;plan.soften=soften;plan.work=work;plan.level=options.level||'medium';plan.shape={surfaces:shape.surfaces};plan.turned=shape.turned||{v:model.v,f:model.f,surfaces:model.surfaces};
  for(const text of shape.warnings||[])if(!(model.warnings||[]).includes(text))plan.notes.push({level:'info',text});
  if(shape.thickened)plan.notes.push({level:'info',text:'Some parts were too thin to turn and stuff, so they were made thicker.'});
  if(shape.soft)plan.notes.push({level:'info',text:'Small bumps, folds and loose details were smoothed before cutting, because stuffed cloth cannot hold them.'});
- return plan;
+ return {soften,gap,work,easy:easyWork(plan),rigid,plan};
+}
+const bestPlan=tried=>{const good=tried.filter(t=>!t.failed).sort((a,b)=>a.work-b.work)[0];if(good)return good.plan;throw Error(tried[0]?.failed||'This model could not be planned.')};
+// From an opened model to a finished plan: clean the shape, cut it, sew it
+// together virtually, and try again softer where that helps.
+function planModel(model,options={},report=()=>{}){
+ const tried=[],memo={};
+ for(let soften;(soften=nextSoft(options.level,tried))!=null;)tried.push(tryPlan(model,options,soften,report,memo));
+ return bestPlan(tried);
 }
 // What a toy with this many parts may take before a simpler shape is worth trying.
 const easyWork=plan=>4+5*plan.parts.reduce((n,p)=>n+(p.pair?2:1),0);
 // Pieces to cut, seams to sew, cloth that has to stretch, and likeness when sewn.
-function sewingWork(plan){
- const pull=plan.mesh.strain.filter(x=>Math.abs(x)>.15).length/plan.mesh.strain.length;
+function sewingWork(plan,give=1){
+ const pull=plan.mesh.strain.filter(x=>Math.abs(x)>.15*give).length/plan.mesh.strain.length;
  return plan.seams.length+plan.pieces.reduce((n,p)=>n+p.copies,0)+40*pull+3*(plan.sewn?.mean||0);
 }

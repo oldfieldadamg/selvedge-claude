@@ -1,39 +1,134 @@
-// Sewing plan screen: one analysis per model, then views, fabric choices and
-// the pattern sheet respond at once.
-let planState=null,planWorker=null;
+// Planning in the background, and the advanced page: views, fabric choices and
+// the pattern sheet respond at once to every change.
+// One plan per set of choices, kept while the model is open, so going back to an
+// earlier choice is instant. Plans are made in background workers: the one on
+// screen first, then the other levels, so people can compare them.
+let planState=null;
+const planning={states:new Map(),workers:[],all:false,wishes:[],colors:new Map(),details:[],input:null,task:0,soft:new Map()};
 const planViews=['fabric','pieces','sewn','fit','original'];
 const planPiece=(plan,settings,p)=>'<b>'+p.letter+'</b> '+escapeText(pieceName(plan,settings,p));
-function planReset(){planWorker?.terminate();planWorker=null;planState=null}
+function planReset(){
+ for(const w of planning.workers)w.terminate();
+ Object.assign(planning,{states:new Map(),workers:[],all:false,wishes:[],colors:new Map(),details:[],input:null,last:null,shown:false,soft:new Map()});planState=null;
+}
 function planYaw(){return planState?.plan?.front>0?-15:165}
-function startPlan(){
- const options={tolerance:+el('planFit').value||.12,mirror:el('planMirror').value||'auto'},up=el('planUp').value;
- const id=[options.tolerance,options.mirror,up].join('|');
- if(planState?.model===current&&planState.id===id)return planState;
- planWorker?.terminate();planWorker=null;
- const same=planState?.model===current?planState:null;
- const state=planState={model:current,id,text:'Reading the model…',selected:0,step:-1,colors:same?.named||{},details:{},draft:null};
- const input={v:current.v,f:current.f,surfaces:current.surfaces,rigged:current.rigged,mirrorAxis:current.mirrorAxis,format:current.format,warnings:current.warnings,up:up&&up!=='auto'?+up:current.up};
- const finish=plan=>{
-  if(state!==planState)return;
-  state.plan=plan;prepareView(state);listPlan(state);
-  if(!same)el('homeView').onclick();else render();
- };
- const fail=text=>{if(state===planState){state.error=text;render()}};
- const here=()=>{state.text='Planning seams… the page may pause for up to a minute.';render();setTimeout(()=>{if(state!==planState)return;try{finish(planModel(input,options))}catch(error){fail(error.message)}},60)};
- if(typeof Worker==='undefined'||location.protocol==='file:'){setTimeout(here,0);return state}
- try{
-  planWorker=new Worker('planner-worker.js?v=plan7');
-  planWorker.onmessage=({data})=>{
-   if(state!==planState)return;
-   if(data.text){state.text=data.text;el('planStatus').textContent=data.text;if(typeof easyMode==='function'&&easyMode())render();return}
-   planWorker.terminate();planWorker=null;
-   if(data.error)fail(data.error);else finish(data.plan);
-  };
-  planWorker.onerror=()=>{if(state!==planState)return;planWorker?.terminate();planWorker=null;here()};
-  planWorker.postMessage({model:input,options});
- }catch{setTimeout(here,0)}
+// The way up in use: chosen, given by the file, or guessed.
+const upChosen=()=>{const v=el('planUp').value;return v&&v!=='auto'?+v:wayUp(current)};
+function planChoice(level=el('level').value||'medium'){
+ const cloth=clothNamed(el('cloth').value).fit,mirror=el('planMirror').value||'auto',up=upChosen(),wishes=planning.wishes;
+ return {id:JSON.stringify([level,cloth,mirror,up,wishes]),up,level,options:{level,cloth:el('cloth').value||'fleece',mirror,...(wishes.length?{wishes}:{})}};
+}
+const softKey=(up,{level,mirror})=>[level,up,mirror].join();
+function planFor(level){
+ const {id,up,options}=planChoice(level);let state=planning.states.get(id);
+ if(!state){
+  state={model:current,id,up,options,text:'Reading the model…',selected:0,step:-1,colors:{},details:{},draft:null,tried:[],running:new Map(),only:planning.wishes.length?planning.soft.get(softKey(up,options))??null:null};
+  planning.states.set(id,state);
+ }
  return state;
 }
+function startPlan(){
+ if(planState?.model===current&&planState.id===planChoice().id)return planState;
+ planState=planFor();queueMicrotask(pumpPlans);
+ // A plan made earlier is dressed in today's colors.
+ if(planState.plan){dressPlan(planState);planState.draft=null;listPlan(planState);planning.last=planState}
+ return planState;
+}
+// The softness still to try; a plan with wishes stays as soft as the one without.
+const nextFor=state=>nextSoft(state.options.level,state.tried,state.only);
+const planLevels=()=>Object.keys(LEVELS).map(level=>({level,state:planning.states.get(planChoice(level).id)}));
+const noWorkers=()=>typeof Worker==='undefined'||location.protocol==='file:'||planning.broken;
+// Two attempts at a time on small machines, three on larger ones.
+const workerLimit=()=>{const n=navigator.hardwareConcurrency||2;return n<3||navigator.deviceMemory<3?1:n<5?2:3};
+// What is worth doing now, most urgent first. The softer attempt often turns out
+// to be needed, so it is started early when there is a worker to spare.
+function planTasks(){
+ const tasks=[],add=(state,soften,rank)=>{if(soften!=null)tasks.push({state,soften,rank})},busy=state=>!state.plan&&!state.error;
+ if(planState&&busy(planState)){
+  const need=nextFor(planState);add(planState,need,0);
+  if(!planState.tried.length&&planState.only==null)add(planState,levelNamed(planState.options.level).soft.filter(x=>x!==need&&x<9)[0],1);
+ }
+ if(planning.all)for(const {level} of planLevels()){const state=planFor(level);if(state!==planState&&busy(state))add(state,nextFor(state),2)}
+ return tasks;
+}
+function pumpPlans(){
+ if(!planState)return;
+ if(noWorkers()){planHere(planState);return}
+ const tasks=planTasks(),wanted=t=>tasks.some(q=>q.state===t.state&&q.soften===t.soften);
+ // Work nobody waits for any more makes room.
+ for(const w of planning.workers.slice())if(w.task&&!wanted(w.task))dropWorker(w);
+ for(const t of tasks){
+  if(t.state.running.has(t.soften))continue;
+  let w=planning.workers.find(w=>!w.task);
+  if(!w&&planning.workers.length<workerLimit())w=hireWorker();
+  if(!w){const least=planning.workers.map(w=>({w,rank:tasks.find(q=>q.state===w.task.state&&q.soften===w.task.soften)?.rank??9})).sort((a,b)=>b.rank-a.rank)[0];if(!least||least.rank<=t.rank)break;dropWorker(least.w);w=hireWorker()}
+  if(!w)break;
+  w.task={...t,number:++planning.task};t.state.running.set(t.soften,w);
+  w.postMessage({number:w.task.number,up:t.state.up,options:t.state.options,soften:t.soften});
+ }
+}
+function dropWorker(w){
+ w.terminate();planning.workers=planning.workers.filter(x=>x!==w);if(w.task)w.task.state.running.delete(w.task.soften);
+}
+function hireWorker(){
+ let w;try{w=new Worker('planner-worker.js?v=plan8')}catch{planning.broken=true;pumpPlans();return null}
+ planning.input||={v:current.v,f:current.f,surfaces:current.surfaces,rigged:current.rigged,mirrorAxis:current.mirrorAxis,format:current.format,warnings:current.warnings};
+ w.onerror=()=>{if(!planning.workers.includes(w))return;for(const x of planning.workers.slice())dropWorker(x);planning.broken=true;pumpPlans()};
+ w.onmessage=({data})=>{
+  const {task}=w;if(!task||data.number!==task.number)return;const {state,soften}=task;
+  if(data.text){state.texts={...state.texts,[soften]:data.text};if(soften===nextFor(state))tellPlan(state,data.text);return}
+  w.task=null;state.running.delete(soften);state.tried.push(data.result);
+  if(nextFor(state)==null)finishPlan(state);else tellPlan(state,state.texts?.[nextFor(state)]||state.text);
+  pumpPlans();
+ };
+ w.postMessage({model:planning.input});planning.workers.push(w);return w;
+}
+function tellPlan(state,text){
+ state.text=text;if(state!==planState)return;
+ el('planStatus').textContent=text;if(easyMode())render();
+}
+function finishPlan(state){
+ try{state.plan=bestPlan(state.tried);if(!state.options.wishes)planning.soft.set(softKey(state.up,state.options),state.plan.soften);state.tried=[];state.texts=null;dressPlan(state);prepareView(state)}catch(error){state.plan=null;state.error=error.message}
+ settleEasy();
+ if(state!==planState){if(easyMode())render();return}
+ answerWish(state);if(state!==planState){render();return}
+ if(state.plan){planning.last=state;chosen();listPlan(state)}
+ if(state.plan&&!planning.shown&&!easyMode()){planning.shown=true;el('homeView').onclick()}else render();
+}
+// Easy never asks for more work than Medium: then it is the same plan.
+function settleEasy(){
+ const [low,mid]=['easy','medium'].map(level=>planning.states.get(planChoice(level).id)),work=plan=>cutCount(plan)+sewCount(plan);
+ if(!low?.plan||!mid?.plan||work(low.plan)<=work(mid.plan)||low===planState&&!['model','pattern'].includes(easy.screen))return;
+ low.plan={...mid.plan,level:'easy'};dressPlan(low);prepareView(low);if(low===planState){planning.last=low;listPlan(low)}
+}
+// Without workers, as on a page opened from a file, only the plan on screen is made.
+function planHere(state){
+ if(state.plan||state.error||state.here)return;state.here=true;state.text='Planning seams… the page may pause for up to a minute.';render();
+ setTimeout(()=>{if(state!==planState){state.here=false;return}try{state.tried=[{plan:planModel({...current,up:state.up},state.options),gap:0,work:0,easy:1}]}catch(error){state.tried=[{failed:error.message}]}finishPlan(state)},60);
+}
+// Chosen colors and details belong to places on the plush, so they follow it
+// from one plan to the next.
+function dressPlan(state){
+ const {plan}=state,lab=h=>labColor(h.slice(1).match(/../g).map(x=>parseInt(x,16)));state.colors={};state.details={};
+ plan.fabrics.forEach((f,i)=>{const near=[...planning.colors].map(([hex,to])=>({to,gap:colorGap(lab(hex),lab(f.hex))})).sort((a,b)=>a.gap-b.gap)[0];if(near?.gap<12)state.colors[i]=near.to});
+ for(const d of plan.details){if(!d.used)continue;const near=planning.details.map(o=>({o,gap:len(sub(o.at,d.at))})).filter(o=>o.o.kind===d.kind).sort((a,b)=>a.gap-b.gap)[0];if(near?.gap<6)state.details[d.id]=near.o.use}
+}
+function chooseColor(i,hex){planState.colors={...planState.colors,[i]:hex};planning.colors.set(planState.plan.fabrics[i].hex,hex);chosen()}
+function chooseDetail(ids,use){
+ const {plan}=planState,next={...planState.details};
+ for(const id of ids){const d=plan.details[id];if(use)next[id]=use;else delete next[id];planning.details=planning.details.filter(o=>o.kind!==d.kind||len(sub(o.at,d.at))>1);if(use)planning.details.push({kind:d.kind,at:d.at,use})}
+ planState.details=next;chosen();
+}
+// Another model position makes places on the old one meaningless.
+function chooseUp(up){el('planUp').value=String(up);planning.wishes=[];planning.details=[];chosen();render()}
+function chooseCloth(name){
+ const old=clothNamed(easy.cloth||'fleece').gap;easy.cloth=name;el('cloth').value=name;
+ if(el('gap').valueAsNumber===old)el('gap').value=clothNamed(name).gap;
+ chosen();render();
+}
+function chooseWishes(list){planning.wishes=list;chosen();render()}
+// Tells the saved project that something changed.
+const chosen=()=>{if(typeof keepProject==='function')keepProject()};
 // Seam lines, colors and texture coordinates for the 3D picture.
 function prepareView(state){
  const {mesh,frame}=state.plan,joined=new Set(),edges=new Map();
@@ -71,33 +166,34 @@ function planSettings(state){
  const read=id=>el(id).valueAsNumber,size=read('size'),gap=read('gap'),width=read('fabricWidth'),height=read('fabricLength');
  if(!(size>=1&&size<=2000))throw Error('Set the finished size between 1 and 2,000 mm.');
  if(!(width>=40&&width<=20000&&height>=40&&height<=20000&&gap>=0&&gap<=25))throw Error('Check fabric size and allowance.');
- return {size,gap,width,height,fabric:el('planSheet').value||'all',pairs:!el('planTemplates').checked,colors:state.colors,details:state.details};
+ return {size,gap,width,height,cloth:el('cloth').value||'fleece',fabric:el('planSheet').value||'all',pairs:!el('planTemplates').checked,colors:state.colors,details:state.details};
 }
 function drawPlan(){
  const state=startPlan(),{plan}=state;
  el('title').textContent=name;
  const look={hideEdges:true,pitch:+el('tilt').value,zoom:+el('zoom').value/100};
  document.body.classList.toggle('planReady',!!plan);
+ el('fitKey').lastChild.textContent='Pale: lies flat. Amber: '+Math.round(15*clothNamed(el('cloth').value).fit)+'% stretch or easing, about what '+clothNamed(el('cloth').value).word.toLowerCase()+' takes well. Red: twice that, so expect wrinkles or a flatter shape there.';
  if(!plan){
   el('save').disabled=true;pattern='';
   el('planStatus').textContent=state.error||state.text;
   el('preview').innerHTML='';el('summary').textContent='';el('msg').textContent='';
-  paintModel(el('model'),centered(current),current.f.map(()=>blank),{joined:new Set()},new Set(),+el('rotation').value,false,{...look,surfaces:current.surfaces});
+  paintModel(el('model'),standing(),current.f.map(()=>blank),{...look,yaw:+el('rotation').value,shade:!current.surfaces?.some(Boolean),surfaces:current.surfaces});
   return;
  }
  const settings=planSettings(state),{mesh}=plan,view=state.view||'fabric',chosen=plan.pieces[state.selected];
  for(const v of planViews)el(v+'View').setAttribute('aria-pressed',v===view);
  el('fitKey').hidden=view!=='fit';
- if(view==='original')paintModel(el('model'),state.original,state.original.f.map(()=>blank),{joined:new Set()},new Set(),+el('rotation').value,false,{...look,surfaces:state.original.surfaces});
+ if(view==='original')paintModel(el('model'),state.original,state.original.f.map(()=>blank),{...look,yaw:+el('rotation').value,shade:!state.original.surfaces?.some(Boolean),surfaces:state.original.surfaces});
  else{
-  const hex=plan.fabrics.map((_,i)=>fabricHex(plan,settings,i)),cloth=plan.pieces.map(p=>hex[p.fabric]);
+  const give=clothNamed(settings.cloth).fit,hex=plan.fabrics.map((_,i)=>fabricHex(plan,settings,i)),cloth=plan.pieces.map(p=>hex[p.fabric]);
   const marked=mesh.detail.map(d=>d>=0&&plan.details[d].used&&detailUse(plan,settings,d)!=='skip');
-  const colors=mesh.piece.map((p,i)=>mesh.trim[i]>=0?plan.trims[mesh.trim[i]].color:view==='fit'?fitColor(mesh.strain[i]):p<0?blank:view==='pieces'?pieceTints[paperOf(plan,p)%pieceTints.length]:marked[i]?plan.palette[plan.details[mesh.detail[i]].colors[0]]?.hex||cloth[p]:cloth[p]);
+  const colors=mesh.piece.map((p,i)=>mesh.trim[i]>=0?plan.trims[mesh.trim[i]].color:view==='fit'?fitColor(mesh.strain[i]/give):p<0?blank:view==='pieces'?pieceTints[paperOf(plan,p)%pieceTints.length]:marked[i]?plan.palette[plan.details[mesh.detail[i]].colors[0]]?.hex||cloth[p]:cloth[p]);
   const surfaces=view==='fabric'||view==='sewn'?marked.map((on,i)=>on?state.surfaces[i]:null):null;
   const step=plan.steps[state.step],focus=new Set();
   mesh.piece.forEach((p,i)=>{const own=plan.pieces[p]?.part;if(step?.part!=null?own!=null&&(own===step.part||plan.parts[own].twin===step.part):paperOf(plan,p)===paperOf(plan,state.selected)&&state.touched)focus.add(i)});
-  paintModel(el('model'),view==='sewn'?state.sewn:spreadPlan(state,+el('planSpread').value/100),colors,{joined:state.joined},new Set(),+el('rotation').value,false,
-   {...look,hideEdges:false,surfaces,focus,pick:i=>pickPlanPiece(mesh.piece[i])});
+  paintModel(el('model'),view==='sewn'?state.sewn:spreadPlan(state,+el('planSpread').value/100),colors,
+   {...look,joined:state.joined,yaw:+el('rotation').value,hideEdges:false,surfaces,focus,tap:({face})=>pickPlanPiece(mesh.piece[face])});
  }
  const advice=sizeAdvice(plan,settings.size),templates=paperPieces(plan).length,cuts=plan.pieces.reduce((n,p)=>n+p.copies,0);
  el('planStatus').textContent=templates+' pattern pieces, '+cuts+' to cut, from '+plan.fabrics.length+' fabric'+(plan.fabrics.length>1?'s':'')+(plan.mirror.axis<0?'':' · left and right match');
@@ -127,6 +223,8 @@ function previewBox(sheet,settings){
  return [box[0],box[1],Math.min(box[2],used),box[3]].map(num).join(' ');
 }
 const fabricName=(plan,i)=>'fabric '+(i+1)+' ('+(clothWord(plan,planState,i)||'color not in file')+')';
+// The opened model the way it is read: standing on its feet, facing the viewer.
+function standing(model=current,up=upChosen()){return centered({v:standUp(model.v,up),f:model.f})}
 function centered(model){
  const c=[0,1,2].map(k=>{const a=model.v.map(p=>p[k]);return (Math.max(...a)+Math.min(...a))/2});
  return {v:model.v.map(p=>sub(p,c)),f:model.f};
@@ -170,11 +268,12 @@ function pickPlanPiece(id){
 }
 function bindPlan(){
  for(const v of planViews)el(v+'View').onclick=()=>{if(planState){planState.view=v;render()}};
- for(const id of ['planFit','planMirror','planUp','planSheet','planTemplates'])el(id).onchange=render;
+ for(const id of ['level','planMirror','planSheet','planTemplates'])el(id).onchange=()=>{chosen();render()};
+ el('planUp').onchange=()=>chooseUp(el('planUp').value);el('cloth').onchange=()=>chooseCloth(el('cloth').value);
  el('planSpread').oninput=queuePreview;
  el('planResize').onclick=()=>{el('size').value=planState.suggested;render()};
- el('planFabrics').oninput=e=>{const i=e.target.dataset.fabric;if(i!=null){planState.colors={...planState.colors,[i]:e.target.value};el('planFabrics').querySelector('[data-word="'+i+'"]').textContent=clothWord(planState.plan,planState,+i)||'choose a color';queuePreview()}};
- el('planDetails').onchange=e=>{const i=e.target.dataset.detail;if(i!=null){const {[i]:_,...rest}=planState.details;planState.details=e.target.value?{...rest,[i]:e.target.value}:rest;render()}};
+ el('planFabrics').oninput=e=>{const i=e.target.dataset.fabric;if(i!=null){chooseColor(i,e.target.value);el('planFabrics').querySelector('[data-word="'+i+'"]').textContent=clothWord(planState.plan,planState,+i)||'choose a color';queuePreview()}};
+ el('planDetails').onchange=e=>{const i=e.target.dataset.detail;if(i!=null){chooseDetail([i],e.target.value);render()}};
  el('planSteps').onclick=e=>{
   const button=e.target.closest('[data-step]');if(!button)return;
   const i=+button.dataset.step;planState.step=planState.step===i?-1:i;

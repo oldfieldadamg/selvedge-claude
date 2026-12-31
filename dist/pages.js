@@ -61,9 +61,9 @@ function shoppingPages(g){
  const s=g.shopping,half=(COLUMN-6)/2,cell=f=>{const t=stack([para('**'+f.word+'**',half-15),para('at least '+f.w/10+' × '+f.h/10+' cm ('+inInches(f.w).replace(' in','')+' × '+inInches(f.h)+')',half-15,{size:3.7,lead:1.35}),para('for '+listed(f.letters),half-15,{size:3.5,lead:1.35,fill:SOFT})]);return {h:Math.max(14,t.h)+3,at:(x,y)=>box(x,y+.6,11,11,2,f.hex,'stroke="#173f35" stroke-width=".3"')+t.at(x+15,y)}};
  const cells=s.fabrics.map(cell),rows=[];for(let i=0;i<cells.length;i+=2)rows.push(columns(cells.slice(i,i+2),[0,half+6]));
  const ticks=(list,two)=>{if(!two)return stack(list.map(t=>ticked(t,COLUMN)));const n=Math.ceil(list.length/2);return columns([stack(list.slice(0,n).map(t=>ticked(t,half))),stack(list.slice(n).map(t=>ticked(t,half)))],[0,half+6])};
- return [heading('What you need'),smallHead('Fabric'),...rows,para('First plush? Choose **fleece**. It doesn’t fray, and small mistakes hardly show. Short minky is softer but slides around, so use more pins.',COLUMN),gapOf(3),
+ return [heading('What you need'),smallHead('Fabric'),...rows,para('**'+s.cloth.word+'.** '+s.cloth.about+' '+s.cloth.buy,COLUMN),gapOf(3),
   smallHead('Filling and thread'),ticks(['Polyester stuffing, about '+s.stuffing,'Sewing thread close to your fabric colors','Strong thread for closing openings by hand',...(s.thread.length?['Embroidery thread: '+listed(s.thread)]:[]),...(s.felt.length?['Small pieces of felt: '+listed(s.felt)]:[])]),gapOf(3),
-  smallHead('Tools'),ticks(['Sewing machine (or backstitch by hand)','Hand-sewing needle','Pins or sewing clips','Fabric scissors','Paper scissors','Washable fabric pen','Chopstick or blunt pencil for turning','Ruler'],true),gapOf(4),
+  smallHead('Tools'),ticks(['Sewing machine (or backstitch by hand)',s.cloth.needle.split('. ')[0],'Hand-sewing needle','Pins or sewing clips','Fabric scissors','Paper scissors','Washable fabric pen','Chopstick or blunt pencil for turning','Ruler'],true),gapOf(4),
   note('**For a baby or small child:** embroider the eyes or use felt. Don’t use buttons or beads, because they can come off and be swallowed.',COLUMN)];
 }
 function wordsPage(g){
@@ -111,7 +111,7 @@ function stepBlocks(g){
   // Headings stay on the page of the step they introduce.
   const lead=[...(s.section?[gapOf(out.length?4:0),heading(s.section)]:[]),...(s.note?[para(s.note,COLUMN),gapOf(2)]:[])];
   if(s.teach){
-   const w=COLUMN,list=['1. Put the two pieces together with their **right sides touching**.','2. Match the ^^red edges^^ in the picture, then the notches. Pin.','3. Sew along the dashed line, with a few stitches back at each end.'].map(t=>para(t,w-10,{size:3.8}));
+   const w=COLUMN,list=['1. Put the two pieces together with their **right sides touching**.','2. Match the ^^red edges^^ in the picture, then the notches. Pin.','3. Sew along the dashed line, with a few stitches back at each end.',...(s.tip?[s.tip]:[])].map(t=>para(t,w-10,{size:3.8}));
    lead.push(padded(stack([para('**Every seam works the same way**',w-10),...list]),{l:5,t:3,b:3,w,fill:'#e6eee3'}),gapOf(3));
   }
   const [first,...rest]=stepCard(s);

@@ -1,6 +1,6 @@
 // The sewing guide: steps in a workable order, pages that fit, a true-scale PDF.
 const fs=require('node:fs'),zlib=require('node:zlib'),assert=require('node:assert/strict');
-const files=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','pdf','guide','pages','example','planner','sewn','remold','bulges','twins'];
+const files=['geometry','viewport','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','pdf','guide','pages','example','planner','sewn','remold','bulges','wishes','cloth','twins'];
 // One plain function around the app's scripts: global lookups in a vm context are slow.
 const env=new Function('document',files.map(n=>fs.readFileSync('dist/'+n+'.js','utf8')).join('\n;\n')+'\n;return {PAPERS,TALL,COLUMN,PATTERN,SHARE,WORDS,stack,tooLarge,largestOnePage,startSize,inInches,runsOf,plushName,pdfPath,tilePiece,drawTemplate,stepBlocks,cutPages,wordsPage,coverPage,detailCards,patternSheets,guidePages,buildGuide,makePdf,exampleModel,buildPlan,planModel}')({getElementById:()=>null});
 const inside=(p,l)=>{let c=false;for(let i=0,j=l.length-1;i<l.length;j=i++)if((l[i][1]>p[1])!==(l[j][1]>p[1])&&p[0]<(l[j][0]-l[i][0])*(p[1]-l[i][1])/(l[j][1]-l[i][1])+l[i][0])c=!c;return c};

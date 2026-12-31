@@ -1,6 +1,9 @@
-importScripts(...['geometry','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sewn','remold','bulges','twins'].map(n=>n+'.js?v=plan7'));
+importScripts(...['geometry','viewport','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sewn','remold','bulges','wishes','cloth','twins'].map(n=>n+'.js?v=plan8'));
+// Keeps the model and its cleaned shapes, so later attempts start at once.
+let model=null;const memos=new Map();
 onmessage=({data})=>{
- try{
-  postMessage({plan:planModel(data.model,data.options,text=>postMessage({text}))});
- }catch(error){postMessage({error:error.message})}
+ if(data.model){model=data.model;return}
+ const {number,up,options,soften}=data,k=up+'/'+options.mirror;if(!memos.has(k))memos.set(k,{});
+ let result;try{result=tryPlan({...model,up},options,soften,text=>postMessage({number,text}),memos.get(k))}catch(error){result={soften,failed:error.message}}
+ postMessage({number,result});
 };

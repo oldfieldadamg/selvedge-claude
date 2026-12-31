@@ -2,7 +2,7 @@
 // node sewing-check.cjs <case>, or all of them side by side without a name.
 const fs=require('node:fs'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 // One plain function around the app's scripts: global lookups in a vm context are slow.
-const code=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','remold','bulges','twins','sewn'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
+const code=['geometry','viewport','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sheet','remold','bulges','wishes','cloth','twins','sewn'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n')+`
 // Keep the working copy of the last plan so checks can look inside it.
 let inner;publishPlan=(old=>plan=>{inner=plan;return old(plan)})(publishPlan);
 globalThis.inside=()=>inner;

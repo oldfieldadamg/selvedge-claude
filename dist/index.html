@@ -1,66 +1,89 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Selvedge Studio · Plushy maker</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f5f3ed;color:#193c33;font:16px system-ui}header,main,footer{max-width:1360px;margin:auto;padding:18px 4vw}header{border-bottom:1px solid #bfc9bd;display:flex;align-items:center;justify-content:space-between}strong{font: bold 24px Georgia}header small{letter-spacing:.12em}h1{font:clamp(32px,4vw,54px) Georgia;margin:12px 0 18px}h2{font:23px Georgia;margin:0}section,aside{border:1px solid #bbc6ba;border-radius:12px;background:#fffef8;padding:18px;min-width:0}.layout{display:grid;grid-template-columns:230px 1fr 1fr;gap:14px}label,button,.upload,select,input{font:inherit}label{display:block;margin:15px 0 4px}select,input,button,.upload{padding:9px;width:100%;border:1px solid #a8b4aa;border-radius:6px;background:#fff;color:inherit}button,.upload{cursor:pointer;text-align:center}.action{background:#194d40;color:white}.upload{display:block;margin-top:10px}.upload input{width:100%;font-size:13px}small,p,output{line-height:1.5}p{font-size:14px}svg{width:100%;height:310px;display:block}.model{background:radial-gradient(#b7c6b8 1px,transparent 1px);background-size:15px 15px;margin:12px 0}.sheet{background:#f5eee2;margin:12px 0}footer{font-size:14px}a{color:inherit}output{display:block;color:#9c371c}.legend{border-top:1px solid #ccc;padding-top:12px}@media(max-width:900px){.layout{grid-template-columns:1fr 1fr}aside{grid-column:1/-1}}@media(max-width:620px){.layout{display:block}.layout>*{margin-bottom:12px}}
-#model{touch-action:none;cursor:grab}#model:active{cursor:grabbing}h2{overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600;margin:12px 0}.tools{display:grid;grid-template-columns:1fr 1fr;gap:10px}.guide{margin-bottom:16px;padding:3px 16px;background:#e0eae1;border-radius:10px}.guide li{margin-bottom:9px;line-height:1.45}#preview [data-piece]{cursor:pointer}#preview .chosen polygon:first-child{stroke:#b22f26;stroke-width:1.4}#flat{width:100%;height:215px;display:block;background:#f5eee2}#modelNote{overflow-wrap:anywhere}button:disabled{opacity:.5}
-#mode{display:flex;gap:4px;background:#e6ebe4;padding:4px;border-radius:10px}#mode button{font-size:14px;border:none;background:transparent;padding:11px 2px}#mode button[aria-pressed=true]{background:#194d40;color:white}input[type=checkbox]{width:auto;accent-color:#194d40}input[type=range]{accent-color:#194d40;padding:0;height:28px}#paint{padding:2px;height:44px}.compact{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.compact label{font-size:14px;margin:4px 0}#feedback{color:#853d14}#steps{max-height:220px;overflow:auto;padding-left:25px}#steps button{text-align:left;margin:2px 0;font-size:14px}#steps [aria-pressed=true]{background:#f9dbb0}#controls{padding:10px 0}#model{margin:4px 0}#title{font-size:20px}#guideText{min-height:42px;margin:8px 0}#limit{display:none}#panelLine{font-weight:600;margin:6px 0}#paintRow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}#paintRow button{font-size:14px;padding:4px}#feedback:empty{display:none}.layout{grid-template-columns:225px minmax(0,1.3fr) minmax(0,1fr)}@media(max-width:940px){.layout{display:flex;flex-direction:column;gap:12px}aside{order:2}section:last-child{order:3}main{padding:8px 3vw}header{padding:10px 4vw}h1{font-size:28px;margin:7px 0}.guide{margin-bottom:8px}section{padding:12px}.layout>*{margin:0}}@media(min-width:941px){#quick{display:none}}#quick{margin:6px 0}#quick a{font-size:14px;margin-right:12px}
-.partsOnly,.organic .facetsOnly,.organic #mode,.organic #guideText,.organic #rotatePiece,.organic #panelLine,.organic #feedback,.organic #paintRow,.organic #controls,.organic #toggleFill,.organic #load,.organic label[for=load],.organic #fillStatus,.organic #modelNote,.organic #reset,.organic label[for=density],.organic #density,.organic #density+p,.organic #volume{display:none}
-.organic .partsOnly{display:block}.organic #preview .chosen path:last-child{stroke:#9d2337;stroke-width:.85}.organic #preview g[data-part]{cursor:pointer}.organic #preview{height:auto;max-height:600px}.organic #editor{align-self:start}.organic #homeView{grid-column:1/-1}#partStatus{font-weight:600}#partSwatch{display:inline-block;width:15px;height:15px;border-radius:4px;vertical-align:middle;margin-right:6px}.partsOnly select,.tools>*{min-width:0}.partsOnly [hidden]{display:none}#workflow{font-weight:600;background:#e0eae1}#toolHelp{margin:8px 0}
-
-.planOnly,.planning .partsOnly,.planning .piecesTitle{display:none}
-.planning .planOnly{display:block}
-.planning .afterPlan{display:none}
-.planning.planReady .afterPlan{display:block}
-.planning.planReady .tabs.afterPlan{display:flex}
-.planning #preview .chosen .cut{stroke:#b22f26;stroke-width:1.1}
-.planning #preview [data-piece] text{pointer-events:none}
-.planning #preview{max-height:none;background:#fff;border:1px solid #d8d2c4;border-radius:6px}
-.tabs{gap:4px;background:#e6ebe4;padding:4px;border-radius:10px;margin:8px 0}
-.tabs button{font-size:14px;border:none;background:transparent;padding:11px 2px;min-height:44px}
-.tabs button[aria-pressed=true]{background:#194d40;color:#fff}
-#planStatus{font-weight:600}
-#planNotes{margin:0;padding:0;list-style:none;font-size:14px;line-height:1.45}
-#planNotes li{margin:6px 0;padding:8px 10px;border-radius:8px;background:#eef2ec}
-#planNotes .check,#planNotes .warn,#planSize{background:#fbe9c6}
-#planSize{padding:8px 10px;border-radius:8px;margin:8px 0}
-#planSize[hidden],#planResize[hidden]{display:none}
-#planSize p{margin:0 0 6px}
-#fitKey{margin:6px 0}
-#fitKey[hidden],body:not(.planning) #fitKey{display:none}
-#fitKey span{display:block;height:10px;border-radius:5px;margin-bottom:6px;background:linear-gradient(90deg,#f4f0e2,#f0be5a,#c63c28)}
-.swatch{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:14px}
-.swatch input{width:52px;height:44px;padding:2px;flex:none}
-#planDetails{list-style:none;margin:0;padding:0}
-#planDetails li{display:grid;grid-template-columns:44px minmax(0,1fr) 156px;gap:8px;align-items:center;font-size:14px;margin:8px 0;line-height:1.35}
-#planDetails select{min-height:44px;font-size:14px;width:100%}
-#planDetails small{display:block;font-size:13px;line-height:1.35;color:inherit;opacity:.8}
-.mark{width:44px;height:36px}
-#planSeams{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
-#planSeams th,#planSeams td{text-align:left;padding:5px 4px;border-bottom:1px solid #dfe4da;font-weight:400}
-#planSeams th{font-weight:600}
-#planSteps{padding-left:22px;font-size:14px}
-#planSteps button{text-align:left;font-weight:600;min-height:44px}
-#planSteps [aria-pressed=true]{background:#f9dbb0}
-#planSteps p{margin:6px 0}
-#planSteps li{margin-bottom:12px}
-</style><link rel="stylesheet" href="easy.css?v=plan7"><div id="easy"></div><dialog id="eWord"></dialog><header><strong>Selvedge Studio</strong><button id="toEasy">Simple steps</button></header><main><h1>Plushy maker</h1><details class="guide"><summary>How to make your first pattern</summary><ol>
-<li>Start with the prism or choose one model file. For glTF, select its BIN and any PNG or JPEG textures together. Set the finished longest dimension in millimetres.</li>
-<li>Choose a fabric. On the pattern sheet, down follows the roll and across follows its width. Enter measured stretch for both directions. Set usable cloth width and length.</li>
-<li>Imported models open in Sewing plan. It reads the texture for fabric colors, drafts one side and mirrors it, and keeps every seam shared by two pieces. Check the Fabric, Pieces and Fit views, set each fabric color, and check the suggestion for each eye, mouth or marking: appliqué, embroidery or nothing. Suggestions follow the finished size. Follow the sewing order beside the pattern.</li><li>If pieces are too narrow to sew, use the suggested finished size. Shaping under Planning options trades extra seams for a closer fit. A plan can take up to a minute on a phone.</li><li>Choose Geometry for smooth component drafts. Adjust the target and tap Rebuild. Use Split to mark two sides of a joint, Merge for extra fragments, or Paint to move the seam. Choose paired silhouettes for thin parts and gores for rounded ones. Switch to Facets for individual edge edits and the original stuffing preview.</li><li>Drag the model to orbit. Tap a face to inspect its flat piece. In Seams, tap a dashed edge to split or a solid edge to join. Tap red or teal overrides to release them. Auto join increases the allowed bend up to 175°. Convexity still limits possible joins.</li>
-<li>In Grain, tap a panel to turn its length arrow 90°. Mirror edits links reflected panels for color, direction and matching mesh edges. Choose an axis manually if the model has several symmetry planes.</li><li>Assembly separates connected parts, or individual panels on one connected model. Follow the numbered list, checking placement before attaching.</li><li>Choose Optimize to try shorter layouts. Lock a specific panel’s angle to control its stretch or nap. Check the printed arrow against your fabric. Changing seams creates new pieces that need new locks.</li>
-<li>Tap Preview stuffing, then change a panel angle and compare the shape. The level is relative. Separate closed parts are summed independently and may overlap. Open parts only show approximate bulging.</li>
-<li>Download the SVG and print at actual size, tiling as needed. Measure the 25 mm square. Cut solid lines, match numbers, sew dashed lines and leave an opening to turn and fill.</li></ol></details><nav id="quick"><a href="#settings">Import &amp; fabric</a><a href="#editor">Edit model</a><a href="#sheet">Pattern sheet</a></nav><div class="layout"><aside id="settings"><h2>Project settings</h2><label for="shape">Calibration model</label><select id="shape"><option>Triangular prism</option><option>Faceted sphere</option></select><label class="upload">Import model files<input type=file id="file" multiple accept=".obj,.mtl,.stl,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,application/octet-stream"></label><p>GLB, glTF, OBJ and STL, up to 32 MB. Rigs open in their default pose. Models above 6,000 triangles are simplified when opened. Select companion .bin and image files with a glTF. Set the finished size below.</p><label for="size">Longest axis · mm</label><input id="size" type=number min=1 max=2000 value=100><label for="gap">Allowance · mm</label><input id="gap" type=number min=0 max=25 value=6><input id="limit" type="hidden" value="1"><details open class="facetsOnly"><summary>Fabric and cut direction</summary><label for="material">Fabric profile</label><select id="material"><option value="woven">Plain woven cotton / linen</option><option value="minky">Classic short-pile minky</option><option value="jersey">Cotton / spandex jersey</option><option value="custom">Measured swatch</option></select><p id="profileNote"></p><label for="warp">Lengthwise extension · %</label><input id="warp" type="number" value="1" min="0" max="200"><label for="weft">Crosswise extension · %</label><input id="weft" type="number" value="3" min="0" max="200"><label for="turn">Piece orientation on cloth</label><select id="turn"><option value="auto">Optimize unlocked pieces</option><option value="0">As unfolded</option><option value="90">Quarter turn</option></select><p>Mark 100 mm on two equal strips, one in each direction. Apply the same load and enter the added millimetres as a percentage. The SVG arrow follows the fabric length.</p><details><summary>Material references</summary><p><a href="https://fcs.mgcafe.uky.edu/sites/fcs.mgcafe.uky.edu/files/ct-mmb-210.pdf">University of Kentucky · fabric grain</a><br><a href="https://www.shannonfabrics.com/download_patterns/Cuddle101_2024.pdf">Shannon Fabrics · Cuddle guide</a><br><a href="https://raspberrycreekfabrics.com/products/solid-white-4-way-stretch-10-oz-cotton-lycra-jersey-knit-fabric-1-2-yard-non-continuous-raspberry-creek-fabrics">Raspberry Creek · jersey specifications</a><br><a href="https://www.fairfieldworld.com/poly-fil-crafters-choice-dry-packing-fiber-fill/">Fairfield · dry-packing fiberfill</a></p></details></details><label for="fabricWidth">Fabric width · mm</label><input id="fabricWidth" type="number" min="40" max="20000" value="450"><label for="fabricLength">Fabric length · mm</label><input id="fabricLength" type="number" min="40" max="20000" value="500"><output id="msg" role=status></output></aside><section id="editor"><h2 id="title">Triangular prism</h2><label for="workflow">Pattern method</label><select id="workflow"><option value="facets">Facets · exact edges</option><option value="plan">Sewing plan · fabrics, symmetry, shared seams</option><option value="parts">Geometry · curved drafts</option></select>
-<div class="partsOnly"><div class="tools"><label><span id="partSwatch"></span>Region<select id="region"></select></label><label>Edit tool<select id="partTool"><option value="select">Select</option><option value="split">Split</option><option value="merge">Merge</option><option value="brush">Paint boundary</option></select></label></div>
-<label hidden id="brushLabel">Brush reach<select id="brushSize"><option value="0">One face</option><option value="1" selected>Small</option><option value="3">Broad</option></select></label>
-<p id="toolHelp">Tap a colored region to choose its pattern.</p><p id="partStatus" role="status"></p></div><div class="planOnly"><p id="planStatus" role="status"></p><ul id="planNotes" class="afterPlan"></ul></div><div class="planOnly tabs afterPlan" role="group" aria-label="Model view"><button id="fabricView" aria-pressed="true">Fabric</button><button id="piecesView">Pieces</button><button id="sewnView">As sewn</button><button id="fitView">Fit</button><button id="originalView">Original</button></div><p id="guideText">Drag to orbit, pinch or scroll to zoom. Tap a face to select its panel.</p>
-<div id="mode"><button id="pickMode" aria-pressed="true">Select</button><button id="seamMode">Seams</button><button id="grainMode">Grain</button><button id="explodeMode">Assembly</button></div>
-<canvas class="model" style="width:100%;height:310px;display:block" id="model" viewBox="-160 -145 320 290" aria-label="Rotatable model with selectable edges"></canvas><div class="tools"><button id="homeView">Reset view</button><button id="rotatePiece">Turn panel 90°</button></div>
-<p id="panelLine"></p><p id="feedback" role="status"></p>
-<div class="partsOnly"><div class="compact"><label><input type="checkbox" id="partTexture"> Original material</label><label><input type="checkbox" id="partExplode"> Explode regions</label></div>
-<label>Selected region pattern<select id="template"><option value="2">Two matching silhouettes</option><option value="4">Four curved gores</option><option value="6">Six curved gores</option></select></label>
-<label for="regionCount">Target regions · <span id="regionTotal">9</span></label><input type="range" min="1" max="30" id="regionCount" value="9">
-<div class="tools"><button id="regroup" class="action">Rebuild regions</button><button id="regionUndo">Undo region edit</button></div>
-<p>Drag to orbit. Rebuild replaces hand edits. Changing the model or finished size starts a new analysis.</p></div><p id="fitKey" hidden><span></span>Pale: lies flat. Amber: about 15% stretch or easing. Red: 30% or more, so expect wrinkles or a flatter shape there.</p><div class="planOnly afterPlan"><label for="planSpread">Pull parts apart</label><input type="range" id="planSpread" min="0" max="100" value="0"><p id="planPiece"></p><div id="planSize" hidden><p id="planSizeText"></p><button id="planResize"></button></div><h2>Fabrics</h2><p>Read from the model’s colors. Change a swatch to match your cloth.</p><div id="planFabrics"></div><details open><summary>Details to sew on</summary><p>Suggested from how big each one is in the finished plush. Change any of them.</p><ul id="planDetails"></ul></details></div><div class="planOnly"><details><summary>Planning options</summary><label for="planFit">Shaping</label><select id="planFit"><option value="0.2">Fewer pieces</option><option value="0.12" selected>Balanced</option><option value="0.08">Closer fit, more seams</option></select><label for="planMirror">Symmetry</label><select id="planMirror"><option value="auto">Find automatically</option><option value="none">Draft both sides separately</option></select><label for="planUp">Up direction in the file</label><select id="planUp"><option value="auto">Automatic</option><option value="1">Y</option><option value="2">Z</option><option value="0">X</option></select></details></div><div id="paintRow"><input aria-label="Panel color" type="color" id="paint" value="#bfc6c7"><button id="applyPaint">Apply color</button><button id="restorePaint">Original</button></div>
-<div id="controls"><div class="compact"><label><input type="checkbox" id="arrows" checked> Grain arrows</label><label><input type="checkbox" id="hideEdges"> Hide seams</label><label><input type="checkbox" id="textures" checked> Materials</label><label><input type="checkbox" id="mirror" checked> Mirror edits</label></div>
-<label for="axis">Mirror plane</label><select id="axis"><option value="auto">Auto detect</option><option value="0">X · left/right</option><option value="1">Y · front/back</option><option value="2">Z · top/bottom</option></select>
-<label for="merge">Auto join · <span id="joinValue"></span></label><input type="range" id="merge" min="0" max="100" value="0">
-<div id="assembly" hidden><label for="spread">Exploded view</label><input type="range" id="spread" min="0" max="100" value="70"><h2>Suggested assembly order</h2><p id="assemblyNote"></p><ol id="steps"></ol></div></div>
-<button type="button" class="action" id="toggleFill">Preview stuffing</button><label for="load">Stuffing level · <span id="fillLevel">0%</span></label><input id="load" type="range" min="0" max="100" value="0"><p id="fillStatus" role="status">Flat shell · edit seams or preview stuffing.</p><input type="checkbox" id="joins" hidden><details><summary>Camera options</summary><label for="rotation">Rotate model</label><input id="rotation" type=range min="-180" max="180" value="25"><div class="tools"><label>Tilt<input type="range" min="-90" max="90" id="tilt" value="27"></label><label>Zoom<input type="range" min="50" max="350" id="zoom" value="100"></label></div></details><p id="modelNote"></p><button id="reset">Reset seam overrides</button><label for="density">Packed fill density · g/L</label><input id="density" type="number" min="0.1" max="1000" step="any" value="25"><p>25 g/L is an example. Weigh the fill in a sample packed to your preferred firmness, then divide grams by its volume in litres.</p><p id="volume" aria-live="polite"></p></section><section id="sheet"><div class="planOnly"><h2>Sewing pattern</h2><div class="afterPlan"><label for="planSheet">Show and download</label><select id="planSheet"><option value="all">All fabrics, one after another</option></select><label><input type="checkbox" id="planTemplates"> One template per piece, without mirrored copies</label></div></div><div class="partsOnly"><h2>Curved pattern drafts</h2><p>Each region becomes a separate shell. For round parts, cross sections set the width of matching strips called gores. Thin parts use a smoothed outer silhouette.</p><p>Test in scrap fabric. Sew matching pieces in number order along their dashed sides and leave a turning gap. Hand-attach the filled parts using the 3D view as a guide. Region drafts omit attachment holes, stretch compensation and decoration.</p></div><div class="facetsOnly"><h2>Panel direction</h2><div class="tools"><label>Piece<select id="piece"></select></label><label>Cut angle<select id="lock"><option value="free">Follow layout</option><option value="0">Lock 0°</option><option value="45">Lock 45°</option><option value="90">Lock 90°</option><option value="135">Lock 135°</option><option value="180">Lock 180°</option><option value="270">Lock 270°</option></select></label></div><p id="direction"></p><canvas id="flat" aria-label="Selected flat panel in its cutting orientation"></canvas><p>Left to right follows crosswise stretch. Top to bottom follows fabric length. Tap a piece below to select it.</p><button id="optimize">Optimize unlocked pieces</button><p id="usage"></p></div><h2 class="piecesTitle">Pattern pieces</h2><svg id="preview" class="sheet"></svg><p class="legend" id="summary"></p><button class="action" id="save">Download full-scale SVG</button><div class="planOnly afterPlan"><details open><summary>Sewing order</summary><p>Tap a step to highlight that part.</p><ol id="planSteps"></ol></details><details><summary>Seam length check</summary><table id="planSeams"></table></details><p>These are calculated drafts. Sew a scrap test before cutting good fabric.</p></div><p class="partsOnly">Print at 100%. Cut the outer outline and stitch the dashed line. Check the 25 mm square.</p><p class="facetsOnly">Solid outline = cut. Dashed line = stitch. Match edge numbers when sewing. Print at 100% and check the 25 mm square.</p></section></div></main><footer><a href="source.zip" download>Download open-source project</a> · Apache 2.0</footer><script src="geometry.js?v=plan7"></script><script src="import.js?v=plan7"></script><script src="shell.js?v=plan7"></script><script src="viewport.js?v=plan7"></script><script src="organic.js?v=plan7"></script><script src="surface.js?v=plan7"></script><script src="simplify.js?v=plan7"></script><script src="flatten.js?v=plan7"></script><script src="cut-lessons.js?v=plan7"></script><script src="shapes.js?v=plan7"></script><script src="plan.js?v=plan7"></script><script src="reduce.js?v=plan7"></script><script src="remold.js?v=plan7"></script><script src="bulges.js?v=plan7"></script><script src="twins.js?v=plan7"></script><script src="sewn.js?v=plan7"></script><script src="pieces.js?v=plan7"></script><script src="details.js?v=plan7"></script><script src="sewing.js?v=plan7"></script><script src="sheet.js?v=plan7"></script><script src="pdf.js?v=plan7"></script><script src="guide.js?v=plan7"></script><script src="pages.js?v=plan7"></script><script src="example.js?v=plan7"></script><script src="parts.js?v=plan7"></script><script src="planner.js?v=plan7"></script><script src="app.js?v=plan7"></script><script src="easy.js?v=plan7"></script></html>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Selvedge Studio · Plushy maker</title>
+<link rel="stylesheet" href="page.css?v=plan8">
+<link rel="stylesheet" href="easy.css?v=plan8">
+<div id="easy"></div>
+<dialog id="eWord"></dialog>
+<header class="page"><strong>Selvedge Studio</strong><button id="toEasy">Simple steps</button></header>
+<main class="page">
+<h1>Plushy maker</h1>
+<div class="layout">
+<aside id="settings">
+ <h2>Settings</h2>
+ <label class="upload"><input type="file" id="file" multiple accept=".obj,.mtl,.stl,.glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,application/octet-stream">Open a 3D model</label>
+ <p class="hint">GLB, glTF, OBJ or STL, up to 32 MB. Choose a model’s texture and .bin files together with it.</p>
+ <label for="shape">Or a test shape</label>
+ <select id="shape"><option value="">Choose…</option><option value="ball">Ball</option><option value="box">Box</option><option value="avocado">Avocado</option></select>
+ <label for="planUp">Which way is up</label>
+ <select id="planUp"><option value="auto">Automatic</option><option value="1">Y</option><option value="2">Z</option><option value="0">X</option><option value="4">Y, upside down</option><option value="5">Z, upside down</option><option value="3">X, upside down</option><option value="7">Y, turned around</option><option value="8">Z, turned around</option><option value="6">X, turned around</option><option value="10">Y, upside down and turned around</option><option value="11">Z, upside down and turned around</option><option value="9">X, upside down and turned around</option></select>
+ <label for="size">Longest side, mm</label><input id="size" type="number" min="1" max="2000" value="200">
+ <label for="gap">Seam allowance, mm</label><input id="gap" type="number" min="0" max="25" value="6">
+ <label for="cloth">Fabric</label>
+ <select id="cloth"><option value="fleece">Fleece</option><option value="minky">Minky</option><option value="cotton">Cotton</option><option value="jersey">Jersey</option></select>
+ <label for="level">Shaping</label>
+ <select id="level"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="detailed">Detailed</option></select>
+ <label for="planMirror">Symmetry</label>
+ <select id="planMirror"><option value="auto">Find automatically</option><option value="none">Draft both sides separately</option></select>
+ <div class="tools"><div><label for="fabricWidth">Cloth width, mm</label><input id="fabricWidth" type="number" min="40" max="20000" value="450"></div><div><label for="fabricLength">Cloth length, mm</label><input id="fabricLength" type="number" min="40" max="20000" value="500"></div></div>
+ <output id="msg" role="status"></output>
+</aside>
+<section id="editor">
+ <h2 id="title"></h2>
+ <p id="planStatus" role="status"></p>
+ <ul id="planNotes" class="afterPlan"></ul>
+ <div class="tabs afterPlan" role="group" aria-label="Model view"><button id="fabricView" aria-pressed="true">Fabric</button><button id="piecesView">Pieces</button><button id="sewnView">As sewn</button><button id="fitView">Fit</button><button id="originalView">Original</button></div>
+ <canvas id="model" aria-label="3D view of the plush. Drag to turn it."></canvas>
+ <p id="fitKey" hidden><span></span>Pale: lies flat. Amber: about 15% stretch or easing. Red: 30% or more, so expect wrinkles or a flatter shape there.</p>
+ <div class="afterPlan"><p id="planPiece"></p><label for="planSpread">Pull parts apart</label><input type="range" id="planSpread" min="0" max="100" value="0"></div>
+ <details><summary>Turn with sliders</summary><label for="rotation">Turn</label><input id="rotation" type="range" min="-180" max="180" value="25"><div class="tools"><div><label for="tilt">Tilt</label><input type="range" min="-90" max="90" id="tilt" value="27"></div><div><label for="zoom">Zoom</label><input type="range" min="50" max="350" id="zoom" value="100"></div></div></details>
+ <button id="homeView">Reset view</button>
+ <div class="afterPlan">
+  <div id="planSize" hidden><p id="planSizeText"></p><button id="planResize"></button></div>
+  <details open><summary>Fabric colors</summary><p>Read from the model. Change a swatch to match your cloth.</p><div id="planFabrics"></div></details>
+  <details open><summary>Details to sew on</summary><p>Suggested from how big each one is in the finished plush. Change any of them.</p><ul id="planDetails"></ul></details>
+ </div>
+</section>
+<section id="sheet">
+ <h2>Sewing pattern</h2>
+ <div class="afterPlan"><label for="planSheet">Show and download</label><select id="planSheet"><option value="all">All fabrics, one after another</option></select><label><input type="checkbox" id="planTemplates"> One template per piece, without mirrored copies</label></div>
+ <svg id="preview"></svg>
+ <p id="summary"></p>
+ <button class="action" id="save" disabled>Download full-scale SVG</button>
+ <div class="afterPlan"><details open><summary>Sewing order</summary><p>Tap a step to highlight that part.</p><ol id="planSteps"></ol></details><details><summary>Seam length check</summary><table id="planSeams"></table></details><p>These are calculated drafts. Sew a scrap test before cutting good fabric.</p></div>
+</section>
+</div>
+</main>
+<footer class="page"><a href="source.zip" download>Download the open-source project</a> · Apache 2.0</footer>
+<script src="geometry.js?v=plan8"></script>
+<script src="import.js?v=plan8"></script>
+<script src="viewport.js?v=plan8"></script>
+<script src="surface.js?v=plan8"></script>
+<script src="simplify.js?v=plan8"></script>
+<script src="flatten.js?v=plan8"></script>
+<script src="cut-lessons.js?v=plan8"></script>
+<script src="shapes.js?v=plan8"></script>
+<script src="plan.js?v=plan8"></script>
+<script src="reduce.js?v=plan8"></script>
+<script src="remold.js?v=plan8"></script>
+<script src="bulges.js?v=plan8"></script>
+<script src="wishes.js?v=plan8"></script>
+<script src="cloth.js?v=plan8"></script>
+<script src="twins.js?v=plan8"></script>
+<script src="sewn.js?v=plan8"></script>
+<script src="pieces.js?v=plan8"></script>
+<script src="details.js?v=plan8"></script>
+<script src="sewing.js?v=plan8"></script>
+<script src="sheet.js?v=plan8"></script>
+<script src="pdf.js?v=plan8"></script>
+<script src="guide.js?v=plan8"></script>
+<script src="pages.js?v=plan8"></script>
+<script src="example.js?v=plan8"></script>
+<script src="planner.js?v=plan8"></script>
+<script src="app.js?v=plan8"></script>
+<script src="change.js?v=plan8"></script>
+<script src="projects.js?v=plan8"></script>
+<script src="easy.js?v=plan8"></script>
+</html>

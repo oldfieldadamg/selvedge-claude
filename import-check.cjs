@@ -60,7 +60,7 @@ riggedModel().catch(e=>{console.error(e);process.exitCode=1});
 // A model with too many triangles is simplified instead of refused.
 (async()=>{
  const context=vm.createContext({DataView,TextDecoder,Uint8Array,Uint8ClampedArray,atob,setTimeout});
- vm.runInContext(['geometry','viewport','organic','surface','simplify','flatten','plan','reduce','import'].map(n=>fs.readFileSync('dist/'+n+'.js','utf8')).join('\n;\n')+';globalThis.open=importModel',context);
+ vm.runInContext(['geometry','viewport','surface','simplify','flatten','plan','reduce','import'].map(n=>fs.readFileSync('dist/'+n+'.js','utf8')).join('\n;\n')+';globalThis.open=importModel',context);
  const n=68,faces=[],at=(i,j)=>{const a=2*Math.PI*(i%n)/n,b=2*Math.PI*(j%n)/n;return [(10+4*Math.cos(b))*Math.cos(a),(10+4*Math.cos(b))*Math.sin(a),4*Math.sin(b)]};
  for(let i=0;i<n;i++)for(let j=0;j<n;j++)faces.push([at(i,j),at(i+1,j),at(i+1,j+1)],[at(i,j),at(i+1,j+1),at(i,j+1)]);
  const view=new DataView(new ArrayBuffer(84+50*faces.length));view.setUint32(80,faces.length,true);

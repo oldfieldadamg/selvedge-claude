@@ -539,7 +539,7 @@ function shapePanels(s,labels,context,tolerance,budget=7){
  };
  const measure=l=>{const faces=listing(l),r=recall('panel',faces,()=>assessPanel(s,faces,context,{rounds:24}));state.set(l,r);return r};
  for(const l of new Set(labels))measure(l);
- let forced=0;
+ const lazy=context.lazy??1;let forced=0;
  for(let step=0;step<budget;step++){
   // A panel that lies flat stays whole, however narrow it is in places.
   const open=[...state].filter(([l,r])=>!settled.has(l)&&(!r||r.broken||r.strain>tolerance&&r.stretch>.5*tolerance)).sort((a,b)=>(b[1]?b[1].strain+(b[1].broken?1:0):9)-(a[1]?a[1].strain+(a[1].broken?1:0):9));
@@ -561,13 +561,13 @@ function shapePanels(s,labels,context,tolerance,budget=7){
   // One seam at a time looks at the worst piece. With standard cuts, a seam that
   // settles half of a difficult region counts too, since more cuts can follow.
   const left=list=>{const worst=Math.max(...list.map(r=>r.strain));if(!context.standard)return worst;const all=list.reduce((a,r)=>a+r.area,0);return .4*worst+.6*list.reduce((a,r)=>a+r.area*r.strain,0)/all};
-  const gainCut=cut?rough-left(cut.results)-.02*cut.results.reduce((a,r)=>a+(center&&r.fold?1:2),0)-cut.extra:-1;
+  const gainCut=cut?rough-left(cut.results)-.02*lazy*cut.results.reduce((a,r)=>a+(center&&r.fold?1:2),0)-cut.extra:-1;
   // A standard cut set replaces several steps, so its full gain counts at once.
-  const gainSet=set?set.whole-left(set.results)-.02*set.pieces-set.extra:-1;
+  const gainSet=set?set.whole-left(set.results)-.02*lazy*set.pieces-set.extra:-1;
   // A strongly domed panel gets a real seam before it gets darts.
   const heavy=now&&(context.standard?now.strain>2.5*tolerance&&Math.max(gainCut,gainSet)>.005:gainCut>.15&&now.strain>2*tolerance);
   const dart=now&&!now.broken&&!heavy&&used<3?recall('dart',faces,()=>bestDart(s,faces,context,now)):null;
-  const gainDart=dart?base-dart.strain-.025:-1;
+  const gainDart=dart?base-dart.strain-.025*lazy:-1;
   if(Math.max(gainCut,gainDart,gainSet)<=.005){
    // A ring or loop must be opened, whatever it costs, or it has no pattern.
    const way=now||forced>9?null:openingCut(s,faces,center);
@@ -596,9 +596,12 @@ function shapePanels(s,labels,context,tolerance,budget=7){
 function halveLimb(s,labels,context,tip,base){
  const axis=unit3(sub(tip,base)),a=unit3(cross(axis,Math.abs(axis[0])<.8?[1,0,0]:[0,1,0])),b=cross(axis,a);
  const shift=Math.max(...labels)+1,pick=test=>labels.map((x,i)=>test(x)?i:-1).filter(i=>i>=0);
- const sheets=[...new Set(labels)].map(l=>coarsenSurface(subSurface(s,pick(x=>x===l)),3.4));
+ const names=[...new Set(labels)],sheets=names.map((l,i)=>Object.assign(coarsenSurface(subSurface(s,pick(x=>x===l)),3.4),{name:i}));
  const sum=(t,list)=>list.reduce((q,i)=>q+triangleArea(t,i),0),total=s.f.reduce((q,_,i)=>q+triangleArea(s,i),0);
  const score=trial=>list=>{const r=list.length&&assessPanel(trial,list,{},{rounds:16});return r?r.strain:null};
+ // Next to the main cloth, a patch that lies flat stays whole: the pale underside
+ // of an arm, or a stripe.
+ const main=sheets.map(t=>t.f.reduce((q,_,i)=>q+triangleArea(t,i),0)),most=Math.max(...main),whole=new Set(sheets.filter((t,i)=>main[i]<most&&(score(t)(t.f.map((_,k)=>k))??9)<.2).map(t=>t.name));
  let best=null;
  for(const end of [null,...(total<350?[]:[axis,...(context.up?[context.up.map(x=>-x)]:[])])]){
   if(end&&dot(end,axis)<.25)continue;
@@ -611,13 +614,14 @@ function halveLimb(s,labels,context,tip,base){
     const t={...sheet,v:sheet.v.slice()},{side}=cutSurface(t,k=>dot(t.v[k],end)-top),on=[],off=[];
     side.forEach((x,i)=>(x>0?on:off).push(i));
     if(on.length){sole.push(score(t)(on));size+=sum(t,on)}
-    if(off.length)rest.push(subSurface(t,off));
+    if(off.length)rest.push(Object.assign(subSurface(t,off),{name:sheet.name}));
    }
    if(size<.09*total||sole.some(x=>x==null))continue;
   }
   for(let q=0;q<8;q++){
    const t=Math.PI*q/8,n=a.map((x,k)=>x*Math.cos(t)+b[k]*Math.sin(t)),level=dot(base,n)*.5+dot(tip,n)*.5,marks=sole.slice();
    for(const sheet of rest){
+    if(whole.has(sheet.name))continue;
     const trial={...sheet,v:sheet.v.slice()},{side}=cutSurface(trial,k=>dot(trial.v[k],n)-level);
     for(const half of [1,-1])marks.push(score(trial)(side.map((x,i)=>x===half?i:-1).filter(i=>i>=0)));
    }
@@ -629,9 +633,9 @@ function halveLimb(s,labels,context,tip,base){
  // another cut lies clearly flatter.
  const even=total>350&&evenPlane(s,axis);
  if(even){
-  const marks=sheets.flatMap(sheet=>{const trial={...sheet,v:sheet.v.slice()},{side}=cutSurface(trial,k=>dot(trial.v[k],even.n)-even.level);return [1,-1].map(half=>score(trial)(side.map((x,i)=>x===half?i:-1).filter(i=>i>=0)))});
+  const marks=sheets.filter(t=>!whole.has(t.name)).flatMap(sheet=>{const trial={...sheet,v:sheet.v.slice()},{side}=cutSurface(trial,k=>dot(trial.v[k],even.n)-even.level);return [1,-1].map(half=>score(trial)(side.map((x,i)=>x===half?i:-1).filter(i=>i>=0)))});
   const cost=Math.max(...marks)+.4*marks.reduce((p,x)=>p+x,0)/marks.length;
-  if(!marks.some(x=>x==null)&&(!best||best.bad||cost<Math.max(best.cost+.05,.2)))best={...even,cost};
+  if(!marks.some(x=>x==null)&&(!best||best.bad||cost<Math.max(best.cost+.08,.25)))best={...even,cost};
  }
  if(!best||best.bad)return false;
  const cut=(value,faces,add)=>{
@@ -639,7 +643,7 @@ function halveLimb(s,labels,context,tip,base){
   labels.splice(0,labels.length,...origin.map((o,i)=>old[o]+(side[i]*Math.sign(add)>0?Math.abs(add):0)));context.carry(origin);
  };
  if(best.end)cut(k=>dot(s.v[k],best.end)-best.top,undefined,2*shift);
- cut(k=>dot(s.v[k],best.n)-best.level,pick(x=>x<2*shift),-shift);
+ cut(k=>dot(s.v[k],best.n)-best.level,pick(x=>x<2*shift&&!whole.has(names.indexOf(x))),-shift);
  return true;
 }
 
@@ -825,14 +829,14 @@ function sleeveEdge(s,cap,socket,whole){
  const strip=s.f.flatMap((_,i)=>s.tag[i]!==socket&&s.label[i]===skin&&s.ink[i]<0&&far(i)<9?[i]:[]);
  if(strip.reduce((a,i)=>a+triangleArea(s,i),0)<.08*whole)for(const i of strip)s.label[i]=cloth;
 }
-function splitParts(source,mirrored,details,round=2.2,allowed=2.5){
- let s=closeCavities(source,details,mirrored),tag=1;s.soft=source.soft;
+function splitParts(source,mirrored,details,level=LEVELS.medium,round=2.2,allowed=2.5){
+ let s=closeCavities(source,details,mirrored),tag=1;s.soft=source.soft;const asks=source.asks;
  roundSurface(s,simplerRadius(s,round,mirrored,allowed),mirrored);
- const parts=[],simple=simplestCut(s,mirrored);
+ const parts=[],simple=asks?.some(w=>w.do==='split')?null:simplestCut(s,mirrored,level.halves);
  if(simple){s.zone=simple;s.simple=true;return {body:s,parts,neck:null}}
  // A second look finds what a larger limb was hiding.
  for(let pass=0;pass<2;pass++){
-  const found=findBulges(s,mirrored,s.notes);if(!found.length)break;
+  const found=findBulges(s,mirrored,s.notes,asks);if(!found.length)break;
   const out=detachLimbs(s,found,mirrored,tag);tag+=found.length;s=out.rest;parts.push(...out.parts);
  }
  // Where a sleeve ends a little beside the arm seam, the seam becomes the border:
@@ -858,7 +862,7 @@ function splitParts(source,mirrored,details,round=2.2,allowed=2.5){
 }
 
 // Divide one part into flat panels. Labels start as fabric and body zone.
-function panelPart(s,mirrored,tolerance,isDetail,isMark=()=>true){
+function panelPart(s,mirrored,tolerance,isDetail,isMark=()=>true,lazy=1){
  // Blotches of a photo texture are shading. Only compact marks steer the seams.
  const blot=new Map();let whole=0;
  s.f.forEach((_,i)=>{const a=triangleArea(s,i);whole+=a;if(s.ink[i]>=0)blot.set(s.ink[i],(blot.get(s.ink[i])||0)+a)});
@@ -885,7 +889,7 @@ function panelPart(s,mirrored,tolerance,isDetail,isMark=()=>true){
   const strip=2*area/(rim[patch[g[0]]]||Infinity)<2.8;
   if(to&&(area<.008*total||to[1]>=100||strip))for(const i of g){labels[i]=to[0];s.label[i]=s.label[near[i].find(j=>labels[j]===to[0])??i]}
  }
- const context={mirrored,small:s.small,up:[0,0,1],smallest:s.limb?Math.max(700,.03*total):.03*total,
+ const limbs=lazy<.5?1.15:1.6,context={mirrored,small:s.small,lazy,up:[0,0,1],smallest:s.limb?Math.max(700,.03*total):.03*total,
   detail:i=>s.ink[i]>=0&&isDetail(s.ink[i]),mark:i=>s.ink[i]>=0&&isMark(s.ink[i]),
   spine:faces=>faces.filter(i=>s.ink[i]>=0&&isMark(s.ink[i])&&s.f[i].filter(k=>s.v[k][0]===0).length>1).map(i=>average(s.f[i].filter(k=>s.v[k][0]===0).map(k=>s.v[k]))),
   carry:origin=>{for(const name of ['label','ink','zone'])s[name]=origin.map(i=>s[name][i])}};
@@ -894,9 +898,12 @@ function panelPart(s,mirrored,tolerance,isDetail,isMark=()=>true){
  // layout is kept. Limbs start as two halves; standard cuts are for those that
  // do not lie well that way.
  const start={...s,v:s.v.slice(),f:s.f.map(t=>t.slice())},plans=[],memo=new Map();
- for(const standard of s.simple?[true]:s.limb&&!mirrored?[false,true]:[true,false]){
-  if(plans.length&&plans[0].score<(s.limb&&!mirrored?.2:.08))break;
-  const t={...start,v:start.v.slice(),f:start.f.map(q=>q.slice()),src:start.src.slice(),bc:start.bc.slice(),tag:start.tag.slice()},own={...context,standard,memo};
+ // One cut leads to the next, so a small difference early on can cost many seams.
+ // When neither layout is good, both are tried again with a dislike of extra pieces.
+ const ways=s.simple?[[true,1]]:s.limb&&!mirrored?[[false,1],[true,1],[false,2.5]]:[[true,1],[false,1],[true,2.5],[false,2.5]];
+ for(const [standard,thrift] of ways){
+  const best=Math.min(...plans.map(p=>p.score));if(best<(s.limb&&!mirrored?.2:thrift>1?.14:.08))break;
+  const t={...start,v:start.v.slice(),f:start.f.map(q=>q.slice()),src:start.src.slice(),bc:start.bc.slice(),tag:start.tag.slice()},own={...context,standard,memo,lazy:lazy*thrift};
   const mark=(test,i)=>t.ink[i]>=0&&test(t.ink[i]);
   own.detail=i=>mark(isDetail,i);own.mark=i=>mark(isMark,i);
   own.spine=faces=>faces.filter(i=>mark(isMark,i)&&t.f[i].filter(k=>t.v[k][0]===0).length>1).map(i=>average(t.f[i].filter(k=>t.v[k][0]===0).map(k=>t.v[k])));
@@ -909,14 +916,15 @@ function panelPart(s,mirrored,tolerance,isDetail,isMark=()=>true){
    const edge=[...new Set(boundaryLoops(t).flat())].map(k=>t.v[k]);
    const halved=!standard&&halveLimb(t,list,own,t.v[t.from.indexOf(t.limb.tip)]||t.limb.point,average(edge));
    if(!halved)own.smallest=.03*total;
-   shapePanels(t,list,own,1.6*tolerance,halved?2:5);
+   shapePanels(t,list,own,limbs*tolerance,halved?2:5);
   }else shapePanels(t,list,own,tolerance,standard?9:7);
-  joinPanels(t,list,own,s.limb&&!mirrored?1.6*tolerance:tolerance);
-  sweepCrumbs(t,list);
-  plans.push({surface:t,labels:list,context:own,score:scoreLayout(t,list,own)});
+  joinPanels(t,list,own,s.limb&&!mirrored?limbs*tolerance:tolerance);
+  sweepCrumbs(t,list,own,2*tolerance);
+  plans.push({surface:t,labels:list,context:own,score:scoreLayout(t,list,{...own,lazy})});
  }
  const best=plans.sort((a,b)=>a.score-b.score)[0];
- Object.assign(s,best.surface);s.panel=best.labels;
+ const wishes=s.wishes;Object.assign(s,best.surface);s.panel=best.labels;
+ if(wishes){s.wishes=wishes;obeySeams(s,best.context)}
  return best.context;
 }
 // A seam is worth sewing only if it makes its pieces lie flatter. Neighbours in
@@ -945,7 +953,7 @@ function joinPanels(s,labels,context,tolerance){
    // A scrap is more trouble to sew than a little extra stretch beside it.
    const scrap=Math.min(a.rate.area,b.rate.area)<.04*total,spare=scrap?.1:.03,top=Math.max(tolerance,a.rate.strain,b.rate.strain);
    const r=known.get(k);if(!r||r.strain>spare+top)continue;
-   const rise=(r.strain*r.area-a.rate.strain*a.rate.area-b.rate.strain*b.rate.area)/total,win=(scrap?.02:.01)*(a.rate.count+b.rate.count-r.count)-rise;
+   const rise=(r.strain*r.area-a.rate.strain*a.rate.area-b.rate.strain*b.rate.area)/total,win=context.lazy*(scrap?.02:.01)*(a.rate.count+b.rate.count-r.count)-rise;
    if(win>0&&(!best||win>best.win))best={k,p,q,win,limit:Math.max(tolerance,r.strain,scrap?top+.07:0)+.03};
   }
   if(!best)break;
@@ -957,19 +965,22 @@ function joinPanels(s,labels,context,tolerance){
  }
 }
 // Crumbs too small to hold in the hand go to the piece they share most edge with.
-function sweepCrumbs(s,labels){
- const total=areaOf(s,s.f.map((_,i)=>i));
+// On a limb, so do scraps of about 2 by 2 cm, unless they are its only cloth of
+// that color, like a paw pad.
+function sweepCrumbs(s,labels,context,limit){
+ const total=areaOf(s,s.f.map((_,i)=>i)),scrap=s.limb?Math.min(.1*total,45):0,cloth=l=>areaOf(s,s.f.map((_,i)=>i).filter(i=>s.label[i]===l)),kept=new Set();
  for(let pass=0;pass<40;pass++){
-  const {groups,near,patch}=facePatches(s,labels),crumbs=groups.map((g,n)=>({g,n,a:areaOf(s,g)})).filter(c=>c.a<.006*total).sort((a,b)=>a.a-b.a);let done=0;
-  for(const {g,n} of crumbs){
+  const {groups,near,patch}=facePatches(s,labels),crumbs=groups.map((g,n)=>({g,n,a:areaOf(s,g)})).filter(c=>c.a<.006*total||c.a<scrap&&!kept.has(c.g[0])&&cloth(s.label[c.g[0]])>4*c.a).sort((a,b)=>a.a-b.a);let done=0;
+  for(const {g,n,a} of crumbs){
    const next=new Map();for(const i of g)for(const j of near[i])if(patch[j]!==n)next.set(patch[j],(next.get(patch[j])||0)+(s.label[j]===s.label[i]?3:1));
    for(const [to] of [...next].sort((a,b)=>b[1]-a[1])){
     const home=groups[to][0],faces=[...groups[to],...g].sort((a,b)=>a-b);
     if(!isDisc(openSlits(subSurface(s,faces))))continue;
+    if(a>=.006*total){const r=assessPanel(s,faces,context,{rounds:24});if(!r||r.broken||r.strain>limit)continue}
     for(const i of g){labels[i]=labels[home];s.label[i]=s.label[home]}
     done++;break;
    }
-   if(done)break;
+   if(done)break;kept.add(g[0]);
   }
   if(!done)return;
  }
@@ -985,7 +996,7 @@ function scoreLayout(s,labels,context){
   pieces+=r.fold||!context.mirrored?1:2;extra+=(r.broken?.1:0)+(r.knots?.05:0)+(r.width<3?.012:0)+r.flat.flips;
   r.flat.strain.forEach((x,i)=>{const a=triangleArea(r.piece,i),e=Math.min(1,Math.abs(x));square+=a*e*e;if(e>.3)bad+=a});
  }
- return Math.sqrt(square/total)+bad/total+.01*pieces+.012*(s.slits?.size?dartCount(s):0)+extra;
+ return Math.sqrt(square/total)+bad/total+context.lazy*(.014*pieces+.012*(s.slits?.size?dartCount(s):0))+extra;
 }
 function dartCount(s){
  // Slit edges joined end to end are one dart.

@@ -44,8 +44,8 @@ function reachOf(s){
  const base=average(rim);return {points,base,ways:[unit3(sub(middle,base))]};
 }
 // Carry shape a onto shape b: a turn, a shift and perhaps a reflection.
-function matchShapes(a,b){
- const size=s=>areaOf(s,s.f.map((_,i)=>i)),ratio=size(a)/size(b);if(ratio<.86||ratio>1.16)return null;
+function matchShapes(a,b,ease=1){
+ const size=s=>areaOf(s,s.f.map((_,i)=>i)),ratio=size(a)/size(b);if(Math.abs(Math.log(ratio))>.15*ease)return null;
  const A=reachOf(a),B=reachOf(b),find=surfaceFinder(b.v,b.f,3),few=A.points.filter((_,i)=>i%4===0),tries=[],basis=w=>{const x=unit3(cross(w,Math.abs(w[2])<.8?[0,0,1]:[1,0,0]));return [w,x,cross(w,x)]};
  for(const flip of [false,true]){
   const mine=p=>flip?[-p[0],p[1],p[2]]:p,points=few.map(mine),base=mine(A.base),[w,x,y]=basis(mine(A.ways[0]));
@@ -63,10 +63,10 @@ function matchShapes(a,b){
   const m=at.m.map(r=>o.flip?[-r[0],r[1],r[2]]:r),move=moveBy(m,at.t),there=farFrom(find,A.points.map(move));
   if(!best||there.mean<best.there.mean)best={flip:o.flip,move,there,m,t:at.t};
  }
- if(!best||best.there.mean>ALIKE||best.there.most>APART)return null;
+ if(!best||best.there.mean>ALIKE*ease||best.there.most>APART*ease)return null;
  // And back: nothing on b may stick out where a has nothing.
  const back=surfaceFinder(a.v.map(best.move),a.f,3),here=farFrom(back,B.points);
- return here.mean>ALIKE||here.most>APART?null:{...best,back};
+ return here.mean>ALIKE*ease||here.most>APART*ease?null:{...best,back};
 }
 // The same cloth in the same places, and no drawing that only one of them has.
 function sameCloth(a,b,faces,find,move){
@@ -78,18 +78,22 @@ const FACE_NOTES=['src','bc','tag','label','ink','zone','panel'];
 // Panelling rounds a limb and moves its colors a little, so limbs are compared
 // as they were before it.
 const asFound=s=>({v:s.v.slice(),f:s.f.map(t=>t.slice()),label:s.label.slice(),ink:s.ink.slice(),limb:s.limb});
-// Which paired limbs look alike: each follows the first one of its kind.
-function findTwins(parts){
+// Which paired limbs look alike: each follows the first one of its kind. People
+// may ask for two that differ a little to be made the same, or for one of its own.
+function findTwins(parts,wishes=[],mirrored=true){
+ const at=p=>nearPart(parts,onHalf(p,mirrored)),alone=new Set(),pairs=[];
+ for(const w of wishes){if(w.do==='own'){alone.add(at(w.at));w.done=true}if(w.do==='same')pairs.push({w,i:at(w.a),j:at(w.b)})}
  parts.forEach((part,i)=>{
   if(!i||!part.pair||part.flat)return;
   if(part.role==='shell')mainCloth(part.surface);
   part.found=asFound(part.surface);const find=surfaceFinder(part.surface.v,part.surface.f,3);
   for(let j=1;j<i;j++){
-   const lead=parts[j];if(!lead.found||lead.twin!=null||lead.role!==part.role)continue;
-   const fit=matchShapes(lead.found,part.found);if(!fit||!sameCloth(lead.found,part.found,lead.found.f.map((_,k)=>k),find,fit.move))continue;
+   const lead=parts[j],asked=pairs.find(q=>q.i===i&&q.j===j||q.i===j&&q.j===i);if(!lead.found||lead.twin!=null||lead.role!==part.role||!asked&&(alone.has(i)||alone.has(j)))continue;
+   const fit=matchShapes(lead.found,part.found,asked?2.6:1);if(!fit||!asked&&!sameCloth(lead.found,part.found,lead.found.f.map((_,k)=>k),find,fit.move))continue;
    part.twin=j;part.follow=fit.move;part.fit=fit;return;
   }
  });
+ const root=i=>parts[i].twin??i;for(const {w,i,j} of pairs)w.done=i!==j&&root(i)===root(j);
 }
 // The same cut surface in another place.
 function moveSurface(s,move,flip){

@@ -5,14 +5,14 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 // stuffed parts, and how far the sewn shape may be off, in hundredths of its size.
 const LIMITS={
  teddy:[9,18,13,7,1.3],
- ragdoll:[10,16,16,5,0.9],
+ ragdoll:[9,16,14,5,0.9],
  bunny:[11,19,12,8,1.1],
  elephant:[5,15,4,7,1.4],
  dog:[7,15,10,5,1.0],
  octopus:[5,21,8,9,1.8],
- whale:[5,10,5,4,1.1],
+ whale:[6,10,5,4,1.1],
  fish:[1,2,1,1,2.3],
- bird:[6,10,10,2,1.4],
+ bird:[6,8,8,2,1.7],
  longneck:[5,13,6,5,1.1],
  gingerbread:[2,2,1,1,2.2],
  star:[2,2,1,1,1.8],
@@ -40,7 +40,7 @@ function crossing(l){
  return false;
 }
 async function check(name){
- const code=['geometry','shell','viewport','organic','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sewn','remold','bulges','twins','sheet','pdf','guide','pages','planner'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n');
+ const code=['geometry','viewport','surface','simplify','flatten','cut-lessons','shapes','plan','reduce','pieces','details','sewing','sewn','remold','bulges','wishes','cloth','twins','sheet','pdf','guide','pages','planner'].map(n=>fs.readFileSync(__dirname+'/dist/'+n+'.js','utf8')).join('\n;\n');
  // A plain function instead of a vm context: global lookups there are slow.
  const {planModel,draftSheet,paperPieces,cutTimes,buildGuide,patternSheets}=new Function('document',code+'\n;return {planModel,draftSheet,paperPieces,cutTimes,buildGuide,patternSheets}')({getElementById:()=>null});
  const plan=planModel(read(name)),[patterns,cut,seams,parts,off]=LIMITS[name.split('@')[0]],loose=name.includes('@')?1.35:1;

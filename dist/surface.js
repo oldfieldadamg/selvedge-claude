@@ -3,15 +3,15 @@
 // its corners, so texture lookups stay exact after any number of cuts.
 const EDGE=2**26;
 const edgeId=(a,b)=>a<b?a*EDGE+b:b*EDGE+a;
-const mix=(a,b,t)=>a.map((x,i)=>x+t*(b[i]-x));
+const mix=(a,b,t)=>a.length===2?[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]:[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])];
 const CORNERS=[[1,0,0],[0,1,0],[0,0,1]];
 
 function makeSurface(v,f,src){
  return {v:v.slice(),f:f.map(t=>t.slice()),src:src?src.slice():f.map((_,i)=>i),bc:f.map(()=>CORNERS),tag:f.map(()=>0)};
 }
 function triangleArea(s,i){
- const [a,b,c]=s.f[i].map(k=>s.v[k]);
- return len(cross(sub(b,a),sub(c,a)))/2;
+ const t=s.f[i],a=s.v[t[0]],b=s.v[t[1]],c=s.v[t[2]],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],p=c[0]-a[0],q=c[1]-a[1],r=c[2]-a[2],i0=y*r-z*q,i1=z*p-x*r,i2=x*q-y*p;
+ return Math.sqrt(i0*i0+i1*i1+i2*i2)/2;
 }
 function edgeFaces(s,faces=s.f.keys()){
  const map=new Map();

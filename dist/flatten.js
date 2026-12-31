@@ -85,8 +85,8 @@ function factorGraph(A,shift,fixed,order=narrowOrder(A)){
   let d=L[base+i];for(let k=first[i];k<i;k++)d-=L[base+k]*L[base+k];
   L[base+i]=Math.sqrt(Math.max(d,1e-12));
  }
- const y=new Float64Array(n);
- return (b,x)=>{
+ const y=new Float64Array(n),z=new Float64Array(n);
+ const solve=(b,x)=>{
   for(let i=0;i<n;i++){
    const g=order[i],base=at[i]-first[i];let s;
    if(fixed?.[g])s=x[g];
@@ -101,6 +101,20 @@ function factorGraph(A,shift,fixed,order=narrowOrder(A)){
   for(let i=0;i<n;i++)x[order[i]]=y[i];
   return x;
  };
+ // Two right-hand sides in one pass over the factor.
+ solve.both=(b,x,c,w)=>{
+  for(let i=0;i<n;i++){
+   const g=order[i],base=at[i]-first[i],d=L[base+i];let s=b[g],t=c[g];
+   for(let k=first[i],q=base+k;k<i;k++,q++){const l=L[q];s-=l*y[k];t-=l*z[k]}
+   y[i]=s/d;z[i]=t/d;
+  }
+  for(let i=n-1;i>=0;i--){
+   const base=at[i]-first[i],d=L[base+i],s=y[i]/=d,t=z[i]/=d;
+   for(let k=first[i],q=base+k;k<i;k++,q++){const l=L[q];y[k]-=l*s;z[k]-=l*t}
+  }
+  for(let i=0;i<n;i++){x[order[i]]=y[i];w[order[i]]=z[i]}
+ };
+ return solve;
 }
 function flattenPanel(s,options={}){
  const n=s.v.length,m=s.f.length,rounds=options.rounds??40,stiff=options.stiff??6;
@@ -111,8 +125,8 @@ function flattenPanel(s,options={}){
  const rest=new Float64Array(6*m),cot=new Float64Array(3*m),area=new Float64Array(m);
  let total=0;
  for(let i=0;i<m;i++){
-  const [a,b,c]=s.f[i].map(k=>s.v[k]),e=sub(b,a),g=sub(c,a),l=len(e)||1e-9,x=dot(g,e)/l,y=len(cross(e,g))/l;
-  rest.set([0,0,l,0,x,y],6*i);
+  const t=s.f[i],a=s.v[t[0]],e=sub(s.v[t[1]],a),g=sub(s.v[t[2]],a),l=len(e)||1e-9,x=dot(g,e)/l,y=len(cross(e,g))/l;
+  rest[6*i+2]=l;rest[6*i+4]=x;rest[6*i+5]=y;
   area[i]=l*y/2;total+=area[i];
   const pts=[[0,0],[l,0],[x,y]];
   for(let j=0;j<3;j++){
@@ -168,31 +182,31 @@ function flattenPanel(s,options={}){
  const A=sparse(n,weights),bu=new Float64Array(n),bv=new Float64Array(n),onFold=new Uint8Array(n);
  if(fold)for(let k=0;k<=straight&&k<loop.length;k++)onFold[loop[k]]=1;
  const shift=1e-4,order=narrowOrder(A),solveV=factorGraph(A,shift,null,order),solveU=fold?factorGraph(A,shift,onFold,order):solveV;
- const wasU=new Float64Array(n),wasV=new Float64Array(n);
+ const wasU=new Float64Array(n),wasV=new Float64Array(n),tri=new Int32Array(3*m),hold=new Float64Array(6*m),ends=new Int32Array(2*links.length),size=new Float64Array(links.length);
+ for(let i=0;i<m;i++)for(let j=0;j<3;j++){
+  const p=(j+1)%3,q=(j+2)%3,w=cot[3*i+j];tri[3*i+j]=s.f[i][j];
+  hold[6*i+2*j]=w*(rest[6*i+2*q]-rest[6*i+2*p]);hold[6*i+2*j+1]=w*(rest[6*i+2*q+1]-rest[6*i+2*p+1]);
+ }
+ links.forEach(([a,b,l,w=stiff],i)=>{ends[2*i]=a;ends[2*i+1]=b;size[i]=w*l});
  for(let r=0;r<rounds;r++){
   wasU.set(u);wasV.set(v);
   for(let i=0;i<n;i++){bu[i]=shift*u[i];bv[i]=shift*v[i]}
   for(let i=0;i<m;i++){
-   const t=s.f[i];let c=0,d=0;
-   for(let j=0;j<3;j++){
-    const p=(j+1)%3,q=(j+2)%3,w=cot[3*i+j],x=rest[6*i+2*q]-rest[6*i+2*p],y=rest[6*i+2*q+1]-rest[6*i+2*p+1];
-    const e=u[t[q]]-u[t[p]],g=v[t[q]]-v[t[p]];
-    c+=w*(x*e+y*g);d+=w*(x*g-y*e);
-   }
-   const h=Math.hypot(c,d)||1;c/=h;d/=h;
-   for(let j=0;j<3;j++){
-    const p=(j+1)%3,q=(j+2)%3,w=cot[3*i+j],x=rest[6*i+2*q]-rest[6*i+2*p],y=rest[6*i+2*q+1]-rest[6*i+2*p+1];
-    const e=w*(c*x-d*y),g=w*(d*x+c*y);
-    bu[t[q]]+=e;bu[t[p]]-=e;bv[t[q]]+=g;bv[t[p]]-=g;
-   }
+   // Turn the triangle's own shape to where its corners are now.
+   const p=tri[3*i],q=tri[3*i+1],o=tri[3*i+2],x0=hold[6*i],y0=hold[6*i+1],x1=hold[6*i+2],y1=hold[6*i+3],x2=hold[6*i+4],y2=hold[6*i+5];
+   const e0=u[o]-u[q],g0=v[o]-v[q],e1=u[p]-u[o],g1=v[p]-v[o],e2=u[q]-u[p],g2=v[q]-v[p];
+   let c=x0*e0+y0*g0+x1*e1+y1*g1+x2*e2+y2*g2,d=x0*g0-y0*e0+x1*g1-y1*e1+x2*g2-y2*e2;
+   const h=Math.sqrt(c*c+d*d)||1;c/=h;d/=h;
+   const a0=c*x0-d*y0,b0=d*x0+c*y0,a1=c*x1-d*y1,b1=d*x1+c*y1,a2=c*x2-d*y2,b2=d*x2+c*y2;
+   bu[o]+=a0-a1;bv[o]+=b0-b1;bu[p]+=a1-a2;bv[p]+=b1-b2;bu[q]+=a2-a0;bv[q]+=b2-b0;
   }
-  for(const [a,b,l,w=stiff] of links){
-   const x=u[b]-u[a],y=v[b]-v[a],h=w*l/(Math.hypot(x,y)||1);
+  for(let i=0;i<size.length;i++){
+   const a=ends[2*i],b=ends[2*i+1],x=u[b]-u[a],y=v[b]-v[a],h=size[i]/(Math.sqrt(x*x+y*y)||1);
    bu[b]+=h*x;bu[a]-=h*x;bv[b]+=h*y;bv[a]-=h*y;
   }
-  solveU(bu,u);solveV(bv,v);
+  if(solveU===solveV)solveV.both(bu,u,bv,v);else{solveU(bu,u);solveV(bv,v)}
   // Further rounds change nothing once the piece lies still.
-  let moved=0;for(let i=0;i<n;i++)moved=Math.max(moved,Math.abs(u[i]-wasU[i]),Math.abs(v[i]-wasV[i]));
+  let moved=0;for(let i=0;i<n;i++){const x=Math.abs(u[i]-wasU[i]),y=Math.abs(v[i]-wasV[i]);if(x>moved)moved=x;if(y>moved)moved=y}
   if(moved<.015)break;
  }
  return {u,v,loop,straight,...strainOf(s,u,v,rest,area),area:total};

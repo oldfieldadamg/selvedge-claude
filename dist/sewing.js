@@ -73,8 +73,8 @@ function collectParts(model,plan,options,report){
  const details=dressSurface(body,plan,areaOf(body,[...body.f.keys()]),others(host));
  closeHoles(body,mirrored);
  report('Finding limbs and neck…');
- body.soft=!!model.soft;
- const split=splitParts(body,mirrored,details);
+ body.soft=!!model.soft;body.asks=options.wishes;
+ const split=splitParts(body,mirrored,details,{halves:levelNamed(options.level).halves*clothNamed(options.cloth).fit});
  parts.push({role:'body',surface:split.body,mirrored,neck:!!split.neck});
  for(const p of split.parts)parts.push({role:'limb',surface:p,mirrored:p.limb.middle,pair:mirrored&&!p.limb.middle,socket:p.socket});
  for(const c of sorted.list.slice(1)){
@@ -436,7 +436,9 @@ function displayMesh(plan){
 }
 let plannedPieces=0;
 function buildPlan(model,options={},report=()=>{}){
- const plan={surfaces:model.surfaces,palette:[],details:[],parts:[],pieces:[],seams:[],trims:[],notes:[],fit:options.tolerance??.12};
+ // Wishes keep notes while planning, so every attempt gets its own copies.
+ if(options.wishes)options={...options,wishes:options.wishes.map(w=>({...w}))};
+ const plan={surfaces:model.surfaces,palette:[],details:[],parts:[],pieces:[],seams:[],trims:[],notes:[],fit:options.tolerance??levelNamed(options.level).fit*clothNamed(options.cloth).fit};
  const {parts,trims}=collectParts(model,plan,options,report);
  plan.parts=parts;
  // The face marks show which way the figure looks; glTF figures look along -y here.
@@ -445,12 +447,14 @@ function buildPlan(model,options={},report=()=>{}){
  const front=model.front||(lean>0&&!model.rigged&&!model.up?1:-1);
  plan.front=front;
  nameParts(plan,front);
- findTwins(parts);
+ const wishes=options.wishes||[];findTwins(parts,wishes,plan.mirror.axis>=0);
+ placeWishes(plan,parts,wishes,plan.mirror.axis>=0);
+ // A piece that several limbs share is cut that many more times, so it has to earn it.
  const shape=part=>{
   // A button, a pit or a nose is small: two halves will do, even if they pucker a little.
   if(part.role==='shell'&&!part.flat&&!part.surface.zone){part.surface.small=true;mainCloth(part.surface);const two=simplestCut(part.surface,part.mirrored,.3);if(two){part.surface.zone=two;part.surface.simple=true}}
-  part.context=panelPart(part.surface,part.role==='shell'&&!part.surface.simple?false:part.mirrored,part.role==='shell'?Math.max(.2,plan.fit):plan.fit,id=>!plan.details[id].line&&!plan.details[id].faint,id=>!plan.details[id].faint);
-  evenHalves(part);
+  part.context=panelPart(part.surface,part.role==='shell'&&!part.surface.simple?false:part.mirrored,part.role==='shell'?Math.max(.2,plan.fit):plan.fit,id=>!plan.details[id].line&&!plan.details[id].faint,id=>!plan.details[id].faint,levelNamed(options.level).lazy*clothNamed(options.cloth).fit*Math.sqrt(1+parts.filter(p=>p.twin!=null&&parts[p.twin]===part).length));
+  if(!part.surface.wishes?.length)evenHalves(part);
  };
  parts.forEach((part,i)=>{
   if(part.twin!=null)return;
@@ -508,10 +512,10 @@ function publishPlan(plan){
  if(plan.mirror.axis<0)plan.notes.push({level:'info',text:'The model is not symmetric, so left and right pieces are drafted separately.'});
  if(plan.hidden)plan.notes.push({level:'info',text:plan.hidden+' hidden inner '+(plan.hidden>1?'meshes were':'mesh was')+' left out.'});
  return {
-  fit:plan.fit,sewn:plan.sewn||null,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
+  fit:plan.fit,wishes:plan.wishes,sewn:plan.sewn||null,mirror:plan.mirror,frame:plan.frame,front:plan.front,notes:plan.notes,steps:plan.steps,trims:plan.trims,fabrics:fabricList,
   palette:plan.palette.map(p=>({hex:hexColor(p.rgb),word:colorName(p.rgb)})),
   flatBase:restsFlat(plan),parts:plan.parts.map(p=>({name:p.name,role:p.role,pair:!!p.pair,make:p.make||(p.pair?2:1),twin:p.shared?p.twin:null,even:!!p.even,flat:!!p.flat,mirrored:!!p.mirrored,host:p.hostPiece??null,off:p.off,fill:p.fill})),
-  details:plan.details.map(d=>({id:d.id,used:!!d.used,line:d.line,cavity:d.cavity,kind:d.kind||'marking',under:!!d.under,wide:d.wide||0,flat:d.flat||0,edge:d.edge||0,layers:d.layers||[],colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
+  details:plan.details.map(d=>({id:d.id,at:d.center,used:!!d.used,line:d.line,cavity:d.cavity,kind:d.kind||'marking',under:!!d.under,wide:d.wide||0,flat:d.flat||0,edge:d.edge||0,layers:d.layers||[],colors:d.colors,area:d.area,count:d.count||0,pieces:[...new Set(d.pieces||[])]})),
   seams:plan.seams.filter(s=>s.id).map(s=>({id:s.id,part:s.part,sides:s.sides,solid:s.solid,gap:!!s.gap})).sort((a,b)=>a.id-b.id),
   pieces:plan.pieces.map(p=>({id:p.id,letter:p.letter,name:p.name,part:p.part,fabric:fabricOf(p.fabric),copies:p.copies,like:p.like??null,fold:p.fold,both:p.both,key:p.key,width:Number.isFinite(p.width)?p.width:null,peak:p.peak,rms:p.rms,area:p.area*(p.fold?2:1),shape:p.shape})),
   mesh:displayMesh(plan)

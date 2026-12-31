@@ -21,7 +21,7 @@ function startSize(plan,gap=6){
  return want>400?page:Math.max(page,want);
 }
 const cutCount=plan=>plan.pieces.reduce((n,p)=>n+p.copies,0);
-const levelOf=plan=>{const n=cutCount(plan);return n<=8?'Easy':n<=16?'Medium':'Challenging'};
+const levelOf=plan=>capital(plan.level||'medium');
 const sewCount=plan=>plan.steps.reduce((n,s)=>n+(s.work||[]).reduce((m,w)=>m+(w.do==='turn'?0:w.do==='darts'?w.pieces.length:1),0),0);
 
 // ---- Shopping --------------------------------------------------------------
@@ -37,11 +37,11 @@ function shoppingList(plan,settings){
   let best=null;for(let w=150;w<=1400;w+=50){const s=shelve(items,w,8,6),now=[s.reach+4,s.used+16];if(s.wide<=w&&(!best||waste(now)<waste(best)))best=now}
   best||=[Math.max(...items.map(x=>x.w))+16,items.reduce((a,x)=>a+x.h+6,16)];
   const [w,h]=best.map(x=>Math.ceil(x/10)*10);
-  return {word:capital(clothWord(plan,settings,i)||'fabric '+(i+1)),hex:fabricHex(plan,settings,i),w,h,letters:paperPieces(plan).filter(p=>p.fabric===i).map(p=>p.letter)};
+  return {word:capital((clothWord(plan,settings,i)||'fabric '+(i+1))+(settings.cloth?' '+clothNamed(settings.cloth).word.toLowerCase():'')),hex:fabricHex(plan,settings,i),w,h,letters:paperPieces(plan).filter(p=>p.fabric===i).map(p=>p.letter)};
  });
  const cards=detailCards(plan,settings),colors=use=>[...new Set(cards.filter(d=>d.use===use).map(d=>d.color))],litres=filledVolume(plan,settings.size),five=x=>Math.max(5,Math.round(x/5)*5);
  const low=five(litres*25),high=Math.max(low+5,five(litres*50));
- return {fabrics,felt:[...new Set([...colors('applique'),...plan.trims.map(t=>t.word)])],thread:colors('embroider'),stuffing:low+'–'+high+' g'};
+ return {fabrics,felt:[...new Set([...colors('applique'),...plan.trims.map(t=>t.word)])],thread:colors('embroider'),stuffing:low+'–'+high+' g',cloth:clothNamed(settings.cloth)};
 }
 
 // ---- Details ----------------------------------------------------------------
@@ -72,7 +72,7 @@ const WORDS={
  sides:['Right side and wrong side','The right side is the nice one you’ll see at the end. The wrong side is the back.',sketch('<path d="M8 10H78V48H8Z" fill="'+CLOTH+'"/><path d="M78 10V48H40Q62 40 78 10Z" fill="'+BACK+'"/>'+sketchText(28,26,'right side')+sketchText(67,43.5,'wrong'))],
  lines:['Cut line and sewing line','Cut on the solid line. Sew on the dashed line. The strip between them is the seam allowance.',sketch('<path d="M6 50Q10 12 50 10T94 50" fill="'+BACK+'"/><path d="M15 50Q18 21 50 19T85 50" stroke-dasharray="4 3"/>'+sketchText(50,33,'sew on the')+sketchText(50,41,'dashed line')+'<path d="M88 13L78 21M80 17L78 21L83 21"/>'+sketchText(90,10,'cut'))],
  notch:['Notches','Short marks at the edge. Line them up on both pieces and the seam will fit.',sketch('<path d="M6 8H94V24H6Z" fill="'+CLOTH+'"/><path d="M6 32H94V48H6Z" fill="'+BACK+'"/><path d="M34 17V24M66 17V24M34 32V39M66 32V39" stroke="'+RED+'" stroke-width="2.2"/><path d="M34 25.5V30.5M66 25.5V30.5" stroke-dasharray="1.2 2"/>')],
- nap:['Arrow','Fuzzy fabric has a direction. Stroke it: the smooth way should follow the arrow.',sketch('<path d="M20 6H80V50H20Z" fill="'+CLOTH+'"/><path d="M50 12V42M45 36L50 43L55 36" stroke-width="2"/><path d="M28 14l-1 6M36 22l-1 6M28 32l-1 6M66 14l-1 6M74 24l-1 6M66 34l-1 6" stroke-width=".9"/>')],
+ nap:['Arrow','Fabric has a direction. The arrow shows it, so point it the same way on every piece.',sketch('<path d="M20 6H80V50H20Z" fill="'+CLOTH+'"/><path d="M50 12V42M45 36L50 43L55 36" stroke-width="2"/><path d="M28 14l-1 6M36 22l-1 6M28 32l-1 6M66 14l-1 6M74 24l-1 6M66 34l-1 6" stroke-width=".9"/>')],
  backstitch:['Backstitch','The strongest stitch by hand. On a machine, sew a few stitches back at each end so the seam can’t open.',sketch('<path d="M4 12H96V38H4Z" fill="'+CLOTH+'"/><path d="M12 25H26M29 25H43M46 25H60M63 25H70" stroke="'+RED+'" stroke-width="2"/><path d="M70 25Q76 33 82 25" stroke-dasharray="2 2"/><path d="M82 25L94 17" stroke-width="1.8"/>'+sketchText(50,49,'one stitch back, two forward'))],
  clip:['Clip the curves','Make small cuts in the seam allowance on curves, close to the stitches but not through them.',sketch('<path d="M6 50Q10 8 50 8T94 50" fill="'+BACK+'"/><path d="M18 50Q21 21 50 21T82 50" stroke-dasharray="4 3"/><path d="M14 25l8 5M27 13l5 8M43 8.5l2 9M59 8.8l-2 9M74 14l-5 8M87 26l-8 5" stroke="'+RED+'" stroke-width="1.8"/>')],
  satin:['Satin stitch','Straight stitches side by side that fill a small shape.',sketch('<path d="M20 28Q50 -4 80 28Q50 60 20 28Z"/>'+Array.from({length:19},(_,i)=>{const x=24+i*3,h=15.2*(1-((x-50)/31)**2);return '<path d="M'+x+' '+(28-h).toFixed(2)+'V'+(28+h).toFixed(2)+'" stroke="'+RED+'" stroke-width="1.7"/>'}).join(''))],
@@ -137,7 +137,7 @@ function pictureMaker(plan,settings,view){
   const extent=Math.max(...at.map(len))/Math.min(wide,tall),pixels=.93*Math.min(wide/span[0],tall/span[1]),zoom=pixels*extent/.46;
   for(const [a,b] of lines)if(map.has(a)&&map.has(b))joined.add(key(map.get(a),map.get(b)));
   const canvas=document.createElement('canvas'),colors=ids.map(i=>{const c=(plain?cloth:look)[i];return toward(i)<-.02?faded(cloth[i],.62):fade?.(i)?faded(c,.7):c});
-  paintModel(canvas,{v:at,f},colors,{joined},new Set(),yaw,false,{pitch,zoom,wide,tall,sharp:1,surfaces:plain?null:ids.map(i=>marked[i]&&toward(i)>0&&!fade?.(i)?view.surfaces[i]:null)});
+  paintModel(canvas,{v:at,f},colors,{joined,yaw,pitch,zoom,wide,tall,sharp:1,surfaces:plain?null:ids.map(i=>marked[i]&&toward(i)>0&&!fade?.(i)?view.surfaces[i]:null)});
   const w=canvas.width,h=canvas.height,on=p=>{const q=sub(p,mid);return [w/2+(dot(basis[0],q)-shift[0])*pixels,h/2+(dot(basis[1],q)-shift[1])*pixels]};
   const page=document.createElement('canvas');page.width=w;page.height=h;const g=page.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(canvas,0,0);g.lineCap='round';
   for(const [color,thick] of [['#ffffff',.022],['#d2331f',.013]]){g.strokeStyle=color;g.lineWidth=thick*w;g.beginPath();for(const e of red){if(Math.max(toward(e.face),toward(e.other))<-.05)continue;g.moveTo(...on(mesh.v[e.a]));g.lineTo(...on(mesh.v[e.b]))}g.stroke()}
@@ -173,9 +173,9 @@ function pictureMaker(plan,settings,view){
 const plural=t=>t.replace(/( \d+)?$/,'s$1');
 // draw is a pictureMaker, or null for words only. pause lets the page breathe.
 async function guideSteps(plan,settings,draw=null,pause=async()=>{}){
- const steps=[],scale=settings.size/100,L=i=>plan.pieces[i].letter,low=k=>partName(plan,settings,k).toLowerCase(),take=async o=>{if(!draw)return null;await pause();return draw.shot(o)};
+ const cloth=clothNamed(settings.cloth),steps=[],scale=settings.size/100,L=i=>plan.pieces[i].letter,low=k=>partName(plan,settings,k).toLowerCase(),take=async o=>{if(!draw)return null;await pause();return draw.shot(o)};
  const add=s=>steps.push({number:steps.length+1,section:'',text:[],words:[],...s});
- add({kind:'cut',section:'Get ready',title:'Cut your pieces',text:['Cut the paper pieces out along the **solid line**.','Lay the fabric **wrong side up**. Pin the paper on top with the arrow running the smooth way.','Cut around the paper. Copy the letter, the notches and the dashed line onto the fabric.',...(paperPieces(plan).some(p=>cutTimes(plan,p)>2)?['Some papers are used more than once. They say how many to cut.']:[])],words:['sides','lines','nap'],
+ add({kind:'cut',section:'Get ready',title:'Cut your pieces',text:['Cut the paper pieces out along the **solid line**.','Lay the fabric **wrong side up**. Pin the paper on top, all arrows pointing the same way.',cloth.cut,'Cut around the paper. Copy the letter, the notches and the dashed line onto the fabric.',...(paperPieces(plan).some(p=>cutTimes(plan,p)>2)?['Some papers are used more than once. They say how many to cut.']:[])],words:['sides','lines','nap'],
   pieces:paperPieces(plan).map(p=>({letter:p.letter,copies:cutTimes(plan,p),cloth:clothWord(plan,settings,p.fabric)||'fabric '+(p.fabric+1),svg:thumbPicture(plan,settings,p)}))});
  const cards=detailCards(plan,settings).filter(d=>d.use!=='skip'),attach=plan.steps.find(s=>s.attach)?.attach||[];
  if(cards.length||plan.trims.length||attach.length)add({kind:'details',section:'Add the details first',title:cards.length||plan.trims.length?'Sew on and stitch the small parts':'Mark where the parts go',
@@ -205,7 +205,7 @@ async function guideSteps(plan,settings,draw=null,pause=async()=>{}){
    const edges=draw?draw.edgesOf(w):[],side=pair||both||w.do==='darts'&&p.copies>1,first=draw?plan.mesh.side[plan.mesh.piece.indexOf(w.a)]:0,center=draw&&w.do!=='sew'&&w.do!=='darts';
    const pic=await take({edges,keep:i=>{const k=plan.mesh.piece[i];return k>=0&&root(k)===root(w.a)&&(!side||center&&!pair||plan.mesh.side[i]===first)}});
    add({...lead,kind:'sew',title:w.do==='darts'?'Sew the dart'+(p.shape.lines.filter(l=>l.type==='dart').length>2?'s':'')+' in '+p.letter:w.do==='sew'&&p.letter!==q.letter?'Sew '+p.letter+' to '+q.letter:w.do==='pair'||w.do==='sew'?'Sew the two '+p.letter+' pieces together':'Fold '+p.letter+' and sew it closed',
-    text,stop:w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open, where the pattern has a gold line'+(both||each?', on one side only':'')+'. You’ll turn and stuff it through there.':'',teach:!taught,flat:flatPicture(plan,settings,w),pic,words:w.do==='darts'?['backstitch']:['sides','notch','backstitch']});
+    text,stop:w.open?'Leave '+roughly(openLength(plan,settings,w.open))+' open, where the pattern has a gold line'+(both||each?', on one side only':'')+'. You’ll turn and stuff it through there.':'',tip:taught?'':cloth.sew,teach:!taught,flat:flatPicture(plan,settings,w),pic,words:w.do==='darts'?['backstitch']:['sides','notch','backstitch']});
    taught=true;lead={section:'',note:''};
   }
   const turn=s.work.find(w=>w.do==='turn'),through=turn.how==='firm'||turn.how==='light',done=draw&&await take({keep:body?i=>draw.partAt(i)===0:draw.onePart(s.part),turn:body?0:-15});

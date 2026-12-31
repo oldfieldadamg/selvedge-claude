@@ -1,0 +1,65 @@
+/* The advanced page. The simple steps have their own file, easy.css. */
+*{box-sizing:border-box}
+body{margin:0;background:#f5f3ed;color:#193c33;font:16px/1.45 system-ui,sans-serif}
+.page{max-width:1360px;margin:auto;padding:18px 4vw}
+header.page{border-bottom:1px solid #bfc9bd;display:flex;align-items:center;justify-content:space-between;gap:16px}
+header strong{font:bold 24px Georgia,serif}
+header button{width:auto;padding:9px 16px}
+h1{font:32px Georgia,serif;margin:12px 0 16px}
+h2{font:22px Georgia,serif;margin:0;overflow-wrap:anywhere}
+p{margin:10px 0;font-size:15px}
+a{color:inherit}
+label,button,select,input{font:inherit}
+label{display:block;margin:14px 0 4px}
+select,input,button,.upload{width:100%;min-height:44px;padding:9px;border:1px solid #a8b4aa;border-radius:6px;background:#fff;color:inherit}
+button,.upload{cursor:pointer;text-align:center}
+button:disabled{opacity:.5}
+.action{background:#194d40;color:#fff}
+.upload{position:relative;margin-top:10px;font-weight:600;border-color:#194d40}
+.upload input{position:absolute;inset:0;opacity:0;cursor:pointer}
+input[type=checkbox]{width:20px;min-height:20px;accent-color:#194d40;vertical-align:middle}
+input[type=range]{accent-color:#194d40;padding:0;border:0;background:none}
+:is(button,a,input,select,summary):focus-visible,.upload:focus-within{outline:3px solid #d49a00;outline-offset:2px}
+summary{cursor:pointer;font-weight:600;margin:12px 0}
+section,aside{border:1px solid #bbc6ba;border-radius:12px;background:#fffef8;padding:18px;min-width:0}
+.layout{display:grid;grid-template-columns:250px minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tools>*{min-width:0}
+.hint{font-size:14px;margin:4px 0 0}
+#model{display:block;width:100%;height:310px;margin:12px 0;background:radial-gradient(#b7c6b8 1px,transparent 1px);background-size:15px 15px;touch-action:none;cursor:grab}
+#model:active{cursor:grabbing}
+#msg:not(:empty){display:block;margin-top:12px;color:#9c371c}
+.afterPlan{display:none}
+.planReady .afterPlan{display:block}
+.planReady .tabs{display:flex}
+.tabs{gap:4px;background:#e6ebe4;padding:4px;border-radius:10px;margin:8px 0}
+.tabs button{font-size:14px;border:0;background:transparent;padding:11px 2px}
+.tabs button[aria-pressed=true]{background:#194d40;color:#fff}
+#planStatus{font-weight:600}
+#planNotes{margin:0;padding:0;list-style:none;font-size:14px}
+#planNotes li{margin:6px 0;padding:8px 10px;border-radius:8px;background:#eef2ec}
+#planNotes .check,#planNotes .warn,#planSize{background:#fbe9c6}
+#planSize{padding:8px 10px;border-radius:8px;margin:8px 0}
+#planSize p{margin:0 0 6px}
+[hidden]{display:none!important}
+#fitKey span{display:block;height:10px;border-radius:5px;margin-bottom:6px;background:linear-gradient(90deg,#f4f0e2,#f0be5a,#c63c28)}
+.swatch{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:14px}
+.swatch input{width:52px;padding:2px;flex:none}
+#planDetails{list-style:none;margin:0;padding:0}
+#planDetails li{display:grid;grid-template-columns:44px minmax(0,1fr) 156px;gap:8px;align-items:center;font-size:14px;margin:8px 0;line-height:1.35}
+#planDetails small{display:block;font-size:13px;opacity:.8}
+.mark{width:44px;height:36px}
+#preview{display:block;width:100%;margin:12px 0;background:#fff;border:1px solid #d8d2c4;border-radius:6px}
+#preview:empty{display:none}
+#preview [data-piece]{cursor:pointer}
+#preview [data-piece] text{pointer-events:none}
+#preview .chosen .cut{stroke:#b22f26;stroke-width:1.1}
+#summary{border-top:1px solid #ccc;padding-top:12px}
+#planSeams{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+#planSeams th,#planSeams td{text-align:left;padding:5px 4px;border-bottom:1px solid #dfe4da;font-weight:400}
+#planSeams th{font-weight:600}
+#planSteps{padding-left:22px;font-size:14px}
+#planSteps button{text-align:left;font-weight:600}
+#planSteps [aria-pressed=true]{background:#f9dbb0}
+#planSteps li{margin-bottom:12px}
+@media(max-width:940px){.layout{display:flex;flex-direction:column;align-items:stretch}.page{padding:10px 4vw}#editor{order:1}#settings{order:2}#sheet{order:3}section,aside{padding:12px}h1{font-size:28px;margin:7px 0}}
